@@ -65,8 +65,10 @@ export.mjs 导出全表 JSON
 
 ```bash
 node tools/vocab-edits/export.mjs work.json          # 导出现状
+node tools/vocab-edits/check.mjs                     # 机械合规扫描：格式硬约束 / 释义=另一词头 / 同词内互为改写
 # …（AI 审查 + 终审，产出 edits.json）
 node tools/vocab-edits/apply.mjs edits.json --dry    # 先看报告
 node tools/vocab-edits/apply.mjs edits.json          # 真写
+node tools/vocab-edits/check.mjs                     # 改完再扫一遍，应三项全零（非零退出码）
 node --test test/vocab.test.js                       # 真表往返用例必须全绿
 ```
