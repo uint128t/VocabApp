@@ -220,7 +220,7 @@ const DRAFT = {
   ],
 };
 
-function fakeAi({ throwError, verdict = { pass: true, reason: 'ok', suggestion: '' }, delay = 0, votes = [] } = {}) {
+function fakeAi({ throwError, verdict = { pass: true, reason: 'ok', suggestion: '' }, delay = 0, votes = [], gloss = null } = {}) {
   const seen = [];
   const judged = [];
   const judgedOpts = [];
@@ -247,7 +247,8 @@ function fakeAi({ throwError, verdict = { pass: true, reason: 'ok', suggestion: 
         senses: [
           {
             level: null,
-            definition: `sense of ${input.word}`,
+            // gloss 给函数就按词头现编（一次调用里想同时试「放行」与「该拦」两侧）
+            definition: typeof gloss === 'function' ? gloss(input.word) : gloss || `sense of ${input.word}`,
             chinese: input.withChinese ? '释义' : '',
             example: `A fresh sentence for ${input.word}.`,
           },
@@ -302,6 +303,24 @@ const post = async (base, path, body) => {
 
 const SORT_FIXTURE =
   '### A\n\n- attentive\n  - [ ] #B2 - paying attention - She is attentive in class.\n- authentic\n  - [x] #B1 - real - The painting is authentic.\n';
+
+test('POST /api/draft flags glosses that are themselves headwords (D65)', async () => {
+  // 释义正好等于表里另一个词头：≤B1 的放行，高于 B1 的带上档位让卡片提示
+  const ai = fakeAi({ gloss: (word) => (word === 'accuracy' ? 'authentic' : 'attentive') });
+  const { base } = await start(SORT_FIXTURE, { ai });
+
+  const easy = await post(base, '/api/draft', { word: 'accuracy' });
+  assert.deepEqual(
+    easy.body.pointers.map((p) => [p.index, p.word, p.level, p.tooHard]),
+    [[0, 'authentic', 'B1', false]],
+  );
+
+  const hard = await post(base, '/api/draft', { word: 'alert' });
+  assert.deepEqual(
+    hard.body.pointers.map((p) => [p.index, p.word, p.level, p.tooHard]),
+    [[0, 'attentive', 'B2', true]],
+  );
+});
 
 test('POST /api/draft returns the senses from the shared entry core', async () => {
   const ai = fakeAi();
@@ -1115,6 +1134,8 @@ test('POST /api/refactor sends the current entry and the reference levels, and r
     },
   ]);
   assert.equal(res.body.note, '补齐了义项');
+  // 重构那一路同样带指向提示（D65）：这份释义不撞任何词头，所以是空数组。
+  assert.deepEqual(res.body.pointers, []);
   // 结构上可写（服务端拿占位档位探的），但 sense.level 还是 null，等前端逐条投票填回来。
   assert.equal(res.body.writeable, true);
   assert.equal(res.body.error, null);

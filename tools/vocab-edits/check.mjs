@@ -6,7 +6,7 @@
 // 判不了的那两类（用词比词头难、能短却写长）交给 `ai.js` 的 ENTRY_RULES 与人工终审。
 // 用法：node tools/vocab-edits/check.mjs [词表文件]（默认读 settings.json 的 vocabFile）
 import fs from 'node:fs';
-import { parse } from '../../vocab.js';
+import { parse, glossPointers } from '../../vocab.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +44,7 @@ const stems = (word) => {
 
 const hard = [];
 const pointer = [];
+const pointersOk = [];
 const mirror = [];
 for (const e of entries) {
   if (e.senses.length > 3) hard.push(`${e.word}：义项 ${e.senses.length} 条（上限 3）`);
@@ -63,8 +64,8 @@ for (const e of entries) {
     const st = stems(e.word);
     const toks = ex.toLowerCase().replace(/[^a-z'\s]/g, ' ').split(/\s+/);
     if (st.length && !toks.some((t) => st.some((p) => t.startsWith(p)))) hard.push(`${tag} 例句未含词头屈折形：${ex}`);
-    const hit = entries.find((x) => x.word !== e.word && norm(x.word) === norm(d));
-    if (hit) pointer.push(`${tag} 「${d}」= 词头 ${hit.word}`);
+    const hit = glossPointers(entries, [s], e.word)[0];
+    if (hit) (hit.tooHard ? pointer : pointersOk).push(`${tag} 「${hit.definition}」= 词头 ${hit.word}（${hit.level}）${hit.tooHard ? '' : ' · ≤B1 放行'}`);
   });
   const list = e.senses.map((s, i) => ({ i: i + 1, set: new Set(norm(s.definition).split(' ').filter((x) => x.length > 2)) }));
   for (let a = 0; a < list.length; a += 1) {
@@ -77,10 +78,13 @@ for (const e of entries) {
 }
 
 console.log(`${entries.length} 词条 / ${stats.senses.total} 义项`);
-for (const [label, rows] of [['格式硬约束', hard], ['释义=表内另一词头', pointer], ['同词内互为改写', mirror]]) {
+for (const [label, rows] of [['格式硬约束', hard], ['释义=更高的表内词头', pointer], ['同词内互为改写', mirror]]) {
   console.log(`\n${label}：${rows.length}`);
   for (const r of rows) console.log(`  · ${r}`);
 }
+if (pointersOk.length) console.log(`
+（另有 ${pointersOk.length} 条释义等于 ≤B1 的词头，按 D65 放行）`);
+for (const r of pointersOk) console.log(`  · ${r}`);
 const bad = hard.length + pointer.length + mirror.length;
 console.log(bad ? `\n共 ${bad} 处待修` : '\n三项全零');
 process.exit(bad ? 1 : 0);

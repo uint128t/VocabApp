@@ -8,6 +8,7 @@ import {
   sortKey,
   serializeHead,
   serializeSense,
+  glossPointers,
   planInsertEntry,
   planSetChecked,
   planSetSensesChecked,
@@ -656,3 +657,50 @@ test('vocab.js exposes the word index and the raw lines for reads', () => {
   assert.equal(byWord(parse(t).entries).absorb.word, 'absorb');
   assert.equal(entryAt(t, 'absorb').senses[0].index, 3);
 });
+
+// 释义撞表内词头（D65）：≤B1 放行，更高的才算「查 A 得先查一个更难的 B」。
+test('glossPointers lets easy headwords through and flags harder ones', () => {
+  const table = parse(
+    fx([
+      '### D',
+      '',
+      '- dull',
+      '  - [ ] #B1 - lacking interest - The film was dull.',
+      '- dreary',
+      '  - [ ] #C1 - dull - A dreary afternoon.',
+      '  - [ ] #B2 - a dull person - He is a dreary host.',
+      '- nuance',
+      '  - [ ] #C1 - a subtle difference - She caught the nuance.',
+      '  - [ ] #A2 - slight - The nuance is slight.',
+      '',
+    ]),
+  ).entries;
+  const hits = glossPointers(
+    table,
+    [
+      { definition: 'tiresome' }, // 不撞任何词头
+      { definition: 'Dull' }, // 撞 B1 词头，放行（大小写不算区别）
+      { definition: 'nuance' }, // 撞 C1/B2 的词头，取最易的 A2 → 放行
+      { definition: 'dreary' }, // 自指归循环释义那一类，这里不报
+    ],
+    'dreary',
+  );
+  assert.deepEqual(
+    hits.map((h) => [h.index, h.word, h.level, h.tooHard]),
+    [
+      [1, 'dull', 'B1', false],
+      [2, 'nuance', 'A2', false],
+    ],
+  );
+
+  // 高于 B1 的那一类才该拦：把 nuance 的最易一档抬到 C1 再试
+  const hard = table.map((e) => (e.word === 'nuance' ? { ...e, senses: [{ level: 'C1' }] } : e));
+  const flagged = glossPointers(hard, [{ definition: 'a subtle nuance' }, { definition: 'nuance' }], 'subtlety');
+  assert.deepEqual(flagged.map((h) => [h.index, h.word, h.tooHard]), [[1, 'nuance', true]]);
+
+  // 词形归一后再比：弯撇号与直撇号认得彼此，档位高于 B1 的要拦
+  const table2 = parse(fx(['### S', '', "- s'mores", '  - [ ] #B2 - a roasted treat - We made one.'])).entries;
+  const curly = glossPointers(table2, [{ definition: 's’mores' }], 'snack');
+  assert.deepEqual(curly.map((h) => [h.word, h.level, h.tooHard]), [["s'mores", 'B2', true]]);
+});
+

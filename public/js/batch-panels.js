@@ -137,7 +137,8 @@ function refactorSlot(entry) {
       out.className = isBad ? 'save-state bad' : 'save-state';
     },
     // 义项一到就先摆出来（档位还空着），定完一条就地更新那一条——不攒到整个词跑完。
-    showSenses(list, fallbackTrace) {
+    // pointers 是服务端算好的「释义等于表里另一个词头」（D65），比 B1 难的在行下标一句。
+    showSenses(list, fallbackTrace, pointers) {
       slot.fallbackTrace = fallbackTrace || null;
       senses.replaceChildren();
       slot.lines = list.map((sense) => {
@@ -154,6 +155,15 @@ function refactorSlot(entry) {
         slot.paint(node, sense);
         return node;
       });
+      for (const p of pointers || []) {
+        if (!p.tooHard) continue;
+        const warn = document.createElement('div');
+        warn.className = 'hint bad';
+        warn.textContent = `释义「${p.definition}」正是表里的词头（${p.level}），换个朴素的短语更好懂`;
+        const node = slot.lines[p.index];
+        if (node) node.card.after(warn);
+        else senses.append(warn);
+      }
     },
     paint(node, sense) {
       if (sense.level) node.tag.dataset.level = sense.level;
@@ -662,7 +672,7 @@ async function refactorSelection() {
           signal: controller.signal,
         });
         // 义项一回来就先摆出来（档位待定、查表命中已经有），随后每定完一条就地更新那一条。
-        slot.showSenses(proposal.senses, proposal.trace);
+        slot.showSenses(proposal.senses, proposal.trace, proposal.pointers);
         slot.status('定档中…');
         // 信号一路传进定档：一个词内部那几条义项也一起停，不留半截在跑。
         return withLevels(

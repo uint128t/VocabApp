@@ -1,4 +1,5 @@
-const CEFR = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+const CEFR_ORDER = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const CEFR = new Set(CEFR_ORDER);
 const HEAD = /^- (?!\[)(.+)$/;
 const CHILD = /^  - (.+)$/;
 const SENSE_BOX = /^  - \[( |x)\] (.+)$/;
@@ -187,6 +188,36 @@ function parseSenseLine(index, body, raw, checked) {
 
 export function sortKey(word) {
   return String(word).normalize('NFD').toLowerCase().replace(/[^a-z]/g, '');
+}
+
+// 释义撞上表里另一个词头时的口径（D61 定的「单词同义」与 D63 定的「不做 A 见 B」在这里相撞，
+// 用档位把两条缝起来）：那个词最易的一档 ≤B1 就放行——这种词学习者早就认得了，一个词的同义
+// 释义正是这张表要的写法；高于 B1 就是「查 A 得先查一个更难的 B」，该换成朴素短语。
+const EASY_CEIL = 2; // CEFR_ORDER 的 0..2 = A1 / A2 / B1
+
+// entries = 整张表的已解析词条；senses = 待写的那几条义项；selfWord = 本词条的词头
+// （自指归到「循环释义」那一类，这里不算指向）。返回全部命中项，调用方按 tooHard 决定拦还是提示。
+export function glossPointers(entries, senses, selfWord = null) {
+  const table = new Map();
+  for (const e of entries || []) {
+    const key = sortKey(e.word);
+    const levels = (e.senses || []).map((s) => s.level).filter((l) => CEFR.has(l));
+    if (!key || !levels.length) continue;
+    // 一个词的多条义项档位不同时取最易的那档：学习者最早碰到的是它
+    const best = levels.reduce((a, b) => (CEFR_ORDER.indexOf(a) <= CEFR_ORDER.indexOf(b) ? a : b));
+    const prev = table.get(key);
+    if (!prev || CEFR_ORDER.indexOf(best) < CEFR_ORDER.indexOf(prev.level)) table.set(key, { word: e.word, level: best });
+  }
+  const mine = selfWord ? sortKey(selfWord) : null;
+  const hits = [];
+  (senses || []).forEach((s, i) => {
+    const key = sortKey(s?.definition || '');
+    if (!key || key === mine) return;
+    const hit = table.get(key);
+    if (!hit) return;
+    hits.push({ index: i, definition: s.definition, word: hit.word, level: hit.level, tooHard: CEFR_ORDER.indexOf(hit.level) > EASY_CEIL });
+  });
+  return hits;
 }
 
 // 主行只留词头（+ 旧式释义），掌握状态一律写在义项行上。

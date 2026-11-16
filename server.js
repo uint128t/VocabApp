@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   applyEdits,
+  glossPointers,
   parse,
   planDeleteEntry,
   planInsertEntry,
@@ -423,6 +424,8 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
             senses: d.senses,
             note: d.note,
             trace: grades.trace(word),
+            // 释义正好等于表里另一个词头的提示（D65）：≤B1 的放行，更高的由卡片标出来让人改。
+            pointers: glossPointers(store.readParsed().entries, d.senses, word),
           },
         };
       } catch (e) {
@@ -677,6 +680,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
           checked,
           note: proposal.note,
           trace: grades.trace(word),
+          pointers: glossPointers(store.readParsed().entries, senses, word),
           writeable: !plan.error,
           error: plan.error || null,
         },

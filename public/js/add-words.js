@@ -79,6 +79,15 @@ async function applyDraft(card, d, signal, meter) {
     rows.push(row);
   }
   a.note.textContent = d.note || '';
+  // 释义正好等于表里另一个词头（D65）：比 B1 还高的那一类标出来——查一个词得先查另一个更难的词，
+  // 等于没解释。只是提示，写不写任由你。
+  for (const p of d.pointers || []) {
+    if (!p.tooHard || !rows[p.index]) continue;
+    const warn = document.createElement('div');
+    warn.className = 'hint bad';
+    warn.textContent = `释义「${p.definition}」正是表里的词头（${p.level}），换个朴素的短语更好懂`;
+    rows[p.index].after(warn);
+  }
   // 档位不在这张卡里由模型定（D30）：逐条跑三次投票，带上查表命中的那些参考。
   // 分块并发（√n 一块），进度行写清；失败的那条留「待定」等手动选。
   // 一张卡的义项摆在一批里问（D37）：固定那份规则只摊一次。
