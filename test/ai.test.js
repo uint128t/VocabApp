@@ -191,8 +191,9 @@ test('sensesEntry in draft mode asks for senses without touching levels', async 
   assert.match(body.messages[0].content, /if a single definition can cover two candidates, keep one sense/);
   assert.match(body.messages[0].content, /the good feeling of a need being met/);
   assert.match(body.messages[0].content, /Split only for a real difference/);
-  // 词义要短（D61）：替换测试逼出词性一致的单词同义；同义词义项并成一条。
-  assert.match(body.messages[0].content, /apply the substitution test/);
+  // 词义要短，而且必须比词头更简单（D61/D62）：同义词更生僻时用朴素短语。
+  assert.match(body.messages[0].content, /The gloss must be easier than the headword/);
+  assert.match(body.messages[0].content, /a room with comfortable seating/);
   assert.match(body.messages[0].content, /Two definitions that are synonyms are one sense/);
   const sent = JSON.parse(body.messages[1].content);
   assert.deepEqual(sent, { word: 'absorb', current: null, withChinese: true });
