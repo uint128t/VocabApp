@@ -77,19 +77,20 @@ test('chat posts to chat/completions with the key, model and extra params', asyn
   assert.deepEqual(body, {
     model: 'qwen3.8-flash',
     messages: [{ role: 'user', content: 'hi' }],
-    thinking: { type: 'disabled' },
     max_tokens: 16,
   });
-  // 推理型模型不认 temperature，干脆不发。
+  // 推理型模型不认 temperature，干脆不发；思考档位也归各模型自己的 extra（D55）。
   assert.ok(!('temperature' in body), '不带 temperature');
+  assert.ok(!('thinking' in body), '默认不发 thinking');
 });
 
-test('推理段默认关掉，模型自己的 extra 说了算', async () => {
+test('默认不发思考参数，模型自己的 extra 说了算', async () => {
   const quiet = harness({ responses: [ok('ok')] });
   await quiet.ai.chat([{ role: 'user', content: 'hi' }]);
-  assert.deepEqual(JSON.parse(quiet.calls[0].init.body).thinking, { type: 'disabled' });
+  assert.ok(!('thinking' in JSON.parse(quiet.calls[0].init.body)));
+  assert.ok(!('reasoning_effort' in JSON.parse(quiet.calls[0].init.body)));
 
-  // 覆盖：换一个值就是换一个值（智谱就是靠这一手用的 reasoning_effort）。
+  // 覆盖：extra 里写什么就发什么（三家各自的 reasoning_effort 都走这里）。
   const loud = harness({ responses: [ok('ok')], extra: { thinking: { type: 'enabled' } } });
   await loud.ai.chat([{ role: 'user', content: 'hi' }]);
   assert.deepEqual(JSON.parse(loud.calls[0].init.body).thinking, { type: 'enabled' });
@@ -185,8 +186,14 @@ test('sensesEntry in draft mode asks for senses without touching levels', async 
   // 补齐这一侧不提档位的事：字段清单里没有 level，也不提「投票」——定档是另一条路径。
   assert.ok(!/levelBasis/.test(body.messages[0].content));
   assert.ok(!/by voting|Do not decide the CEFR/.test(body.messages[0].content));
-  // 相近的候选必须并成一条：判据是「一个核心意思能不能罩住两个」。
-  assert.match(body.messages[0].content, /Merge two candidates whenever one core idea covers both/);
+  // 相近的候选必须并成一条（D55）：先写一条罩住主用的定义，要加再按拆分判据
+  // 加；拆分只有三类——同形异义、词性不同、知其一猜不到其二。
+  assert.match(body.messages[0].content, /if a single definition can cover two candidates, keep one sense/);
+  assert.match(body.messages[0].content, /the good feeling of a need being met/);
+  assert.match(body.messages[0].content, /Split only for a real difference/);
+  // 词义要短（D61）：替换测试逼出词性一致的单词同义；同义词义项并成一条。
+  assert.match(body.messages[0].content, /apply the substitution test/);
+  assert.match(body.messages[0].content, /Two definitions that are synonyms are one sense/);
   const sent = JSON.parse(body.messages[1].content);
   assert.deepEqual(sent, { word: 'absorb', current: null, withChinese: true });
 });
@@ -407,7 +414,7 @@ test('a model can be routed to its own endpoint and key', async () => {
     ],
   );
   assert.ok(!('thinking' in sent[1].body), 'extra 里写 null 就把这个字段摘掉');
-  assert.deepEqual(sent[0].body.thinking, { type: 'enabled' }, '模型自己的 extra 压过默认值');
+  assert.deepEqual(sent[0].body.thinking, { type: 'enabled' }, '模型自己的 extra 原样进 body');
 
   const full = createAi({
     getDefaultModel: () => 'm',

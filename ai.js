@@ -69,11 +69,18 @@ const cleanField = (value) =>
   typeof value === 'string' && value.trim() !== '' && !value.includes('\n') ? value.trim() : null;
 
 const ENTRY_RULES = [
-  'You fill in one entry of a hand-maintained English-English vocabulary list: the senses a learner should know, each with an example.',
+  'You fill in one entry of a hand-maintained English-English vocabulary list: the senses a learner should know, each with an example. Write for a learner who must remember this word, not for a dictionary: fewer, broader senses are the goal.',
   'Input is {word, current, withChinese}; "current" is the entry as it stands today (null when the word is new) and may be incomplete. Work on the senses only: no levels, no reference word lists, no part-of-speech labels.',
-  'Give at most three senses, most common first, each with exactly definition, chinese, example.',
-  'Merge two candidates whenever one core idea covers both: what the word is applied to, its collocation, how literal it is, and the wording are not what separates senses. Split only when neither sense can be explained through the other. Fewer clearly distinct senses beat a longer list of near-duplicates, and one strong sense is a perfectly good answer.',
-  'definition: English-English, at most 8 words, lowercase first letter, no trailing period, no " - " inside, exactly one meaning; a phrasal verb reads verb + particle.',
+  'Write the single definition that covers the main use of the word first, then add further senses only when the split rule below demands them: never a second sense for a near-duplicate, never drop a genuinely different sense to keep the list short. Order senses most common first, at most three in total, each with exactly definition, chinese, example. The current entry may be wordy: tighten its definitions under the same rules instead of copying their wording.',
+  // 并/拆判据（D55）：模型爱复刻词典的细分义项，按语法角色（及物/不及物）与
+  // 应用对象（血/谣言/宾客）拆本是一体的核心意思；关掉思考后抽象判据更是压
+  // 不住。改三层：先写一条罩住主用的定义、要加再按拆分判据加（工作流）；
+  // few-shot 锚点示范并/拆的粒度（crumble 并、satisfaction 并、mole 同形异义
+  // 拆、antique 词性拆、sharp 真多义拆）；并档规则对重构带来的存量义项同样
+  // 生效。锚点词刻意选词表里没有的（sharp/crumble），免得泄进真实词条。
+  'One sense is one core meaning, not one dictionary subsense: if a single definition can cover two candidates, keep one sense. Crumble is one sense, "break into small pieces", whether a cookie crumbles, someone crumbles it, or an empire figuratively crumbles. What the word is applied to (blood, rumours, party guests), its collocation, transitive or intransitive use, how literal it is, and the wording never separate senses. The act of meeting a need and the feeling it produces are one sense: satisfaction is "the good feeling of a need being met", not that feeling plus a separate fulfilment. Senses are kinds of meaning, not kinds of wording: what an adjective is applied to (a fierce dog, a fierce wind; a harsh judge, a harsh light), the phrases a noun appears in (keep a lookout), and tones of the same function (indeed used to agree, to emphasise, to show surprise) are one sense — name that shared core in the definition. A multi-word head is defined as its own unit (a blow of is a sudden strike or gust), never as the senses of its separate words. The same test applies to senses already in the entry — merge near-duplicates there too. Before answering, audit the definitions together: if two share their main content word or one can be paraphrased from the other, merge them; if one runs past five words without naming a concrete thing, cut it to the shortest accurate gloss.',
+  'Split only for a real difference: meanings that share nothing but the spelling (mole the burrowing animal, mole the chemistry unit), the same word working as another part of speech (an antique you can hold; to antique a table), or two ideas where knowing one does not give you the other (a sharp knife, a sharp mind, a sharp turn). When the word truly has such senses, list every one of them. Two definitions that are synonyms are one sense, not two: keep one. A noun and a verb sense of the same core idea stay two senses, but each definition must name a different thing — the thing and the action — never repeat the same wording. Fewer clearly distinct senses beat a longer list of near-duplicates, and one strong sense is a perfectly good answer.',
+  'definition: English-English, at most 8 words, lowercase first letter, no trailing period, no " - " inside, exactly one meaning. Write a gloss, not a description: apply the substitution test — the gloss must be able to replace the headword in a sentence as the same part of speech (a noun gloss for a noun sense, a verb gloss for a verb sense) and keep the meaning, so "a room for relaxing" fails where "lobby" works and "sit or lie lazily" fails where "laze" works. Aim for one common word, use two to five words only when no single word passes the test, and reach six or more only for a concrete thing or technical term with no shorter accurate name. A slightly broader common word beats a precise phrase a learner must parse (fragile is delicate, acknowledge is admit, captivate is fascinate); close enough is enough. Before returning, try once more to replace every multi-word definition with one common word; keep the phrase only when that fails. Do not hedge between paraphrases with "or", do not chain two ideas with "and", and do not restate the example. A phrasal verb reads verb + particle.',
   'chinese: a Simplified Chinese gloss of 2 to 6 characters when withChinese is true, otherwise an empty string; keep the gloss the current entry already has.',
   'example: at most 14 words of everyday real context, containing an actually inflected form of the word, ending with a period, no " - " inside.',
   'Never change the headword, never bundle two unrelated meanings into one sense, never pass a reference level off as a definition.',
@@ -225,12 +232,15 @@ const EXAMPLE_RULES =
   'You write one fresh example sentence for an English word in a vocabulary list. It must be natural, everyday and self-contained, must use the word in an actually inflected form, and must clearly show the given meaning.';
 
 // 定档（任务三起是唯一的定档路径）：一次判一批，每条义项独立作答、各回一个档位。
-// 参考词表给的东西一并奉上，采信还是推翻由它自己判断；同一条义项要跑多次取平均，所以每次都独立作答。
+// 参考词表给的东西一并奉上，同一条义项要跑多次取平均，所以每次都独立作答。
+// 档位定义带词例锚点、参考表是强先验（D57 治单模型漂移：开 max 思考后 49% 的票一边倒
+// 上抬，模糊的「advanced/formal」挡不住；B2 给出「默认档」判据、参考表从「可推翻」改成
+// 「先从它出发，义项明显不同才偏离」）。
 const LEVEL_RULES =
-  'You assign one CEFR level to each sense of an English word, from your own knowledge: how common it is, how early a learner meets it, how specialised it is. A1/A2 are everyday core senses, B1/B2 general but less basic, C1/C2 advanced, formal, literary or technical. Judge every sense on its own — one must not pull another — and give the one level you judge most likely, never a range.';
+  'You assign one CEFR level to each sense of an English word, judging how early a learner meets that sense. A1/A2: concrete everyday words a beginner needs (house, quick, decide). B1: familiar school and daily topics, common abstract words (advice, improve, permission). B2: the ordinary vocabulary of news, work and stories that a well-read learner knows (ambitious, evidence, circulate). C1: less common, formal, specialist or strongly idiomatic words met mainly in serious reading (rigorous, leverage, uphold). C2: rare, literary or highly technical words (exemplar, waft). When a word could sit in B2 or C1, prefer B2 unless it is rare, formal or technical. Judge every sense on its own — one must not pull another — and give the one level you judge most likely, never a range.';
 const LEVEL_BATCH_NOTE = 'Senses come numbered; return one entry per number.';
 const LEVEL_REFERENCE_NOTE =
-  'The "reference" line lists what published word lists say about this word and its derived forms: evidence you may follow or overrule, never a substitute for your own reading of the sense.';
+  'The "reference" line lists what published learner word lists say about this word and its derived forms: a strong prior. Start from that level and depart only when the sense asked about clearly differs from what the lists describe — a different meaning, a marked register, a specialist use.';
 
 // 参考档位压缩成一行给模型看：来源 + 可选词性 + 档位；派生词额外标出是词形归并还是词根推测。
 function referenceLine(referenceLevels) {
@@ -279,14 +289,14 @@ export function createAi({
 
   async function once(messages, { maxTokens, signal }, target) {
     // 不带 temperature：推理型模型不认这个参数，发过去也是被忽略。
-    // 默认关掉推理段（thinking.type = disabled）：这几个任务的输出都很短（一个档位、一句释义），
-    // 推理段却要烧上千 token，是账单的大头。实测 deepseek 与 dashscope 都认这个写法，关掉后
-    // 推理 token 直接归零。哪个模型不收它就覆盖掉——extra 里写别的值就是覆盖，写 `null` 就是
-    // 「别带这个字段」（智谱既收不下它、又强制思考，只能退成 reasoning_effort: low）。
-    const body = { model: target.name, messages, thinking: { type: 'disabled' } };
+    // 默认不带任何思考参数（D55 把 D39/D40 的全局禁用撤了）：想不想、想多狠，
+    // 由各模型自己的 extra 说了算——deepseek `reasoning_effort: "max"`（thinking 省略时
+    // 模式跟随它）、qwen `reasoning_effort: "xhigh"`、智谱 `reasoning_effort: "max"`
+    // （5.3 强制思考、收不下 thinking 字段，别再给它发）。三家都实测过，推理 token
+    // 都真的回来了。extra 里写 `null` 仍是「这个模型别带这个字段」的逃生口。
+    const body = { model: target.name, messages };
     if (maxTokens) body.max_tokens = maxTokens;
-    // extra 里显式写 null 就是「这个模型别带这个字段」：会拒绝未知参数的端点就靠它
-    // （智谱那条就是 `{"thinking": null, "reasoning_effort": "low"}`）。
+    // extra 里显式写 null 就是「这个模型别带这个字段」：会拒绝未知参数的端点就靠它。
     for (const [k, v] of Object.entries(target.extra || {})) {
       if (v === null) delete body[k];
       else body[k] = v;

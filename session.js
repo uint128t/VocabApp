@@ -1,4 +1,4 @@
-import { parse, planSetSensesChecked, applyEdits } from './vocab.js';
+import { planSetSensesChecked, applyEdits } from './vocab.js';
 
 const MAX_ATTEMPTS = 3;
 // 一轮抽多少个词：滑块给的值优先，没给就用这两个默认（学习 10、复习 30）。
@@ -51,7 +51,7 @@ export function createSession({ store, ai, stateFile, random = Math.random }) {
     return save(state);
   };
 
-  const entries = () => parse(store.readFile()).entries;
+  const entries = () => store.readParsed().entries;
   const wordIndex = () => new Map(entries().map((e) => [e.word, e]));
 
   // 抽词按词级，口径是三类掌握状态：复习抽「至少掌握过一条义项」的（部分掌握 + 完全掌握），

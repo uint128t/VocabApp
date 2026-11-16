@@ -1,6 +1,6 @@
 // 加词面板：粘贴一批词 → 逐词出卡 → 校对后写入。
 
-import { $, api, toast, inChunks, usageMeter, estimate } from './core.js';
+import { $, api, toast, usageMeter, estimate, bigBatchGate } from './core.js';
 import { senseRow, readSenses, voteAll, applyVote } from './sense-ui.js';
 import { loadEntries, locateWord } from './vocab-list.js';
 
@@ -118,8 +118,16 @@ async function draftWords() {
   const hint = $('#addHint');
   // 一个词一次生成 + 它的义项各三票；义项数还没生成出来，按全表均值 1.4 条先估。
   const plan = estimate({ entries: fresh.length, senses: Math.round(fresh.length * 1.4) });
-  hint.textContent = `${fresh.length} 个待生成${words.length - fresh.length ? `，${words.length - fresh.length} 个已有卡片` : ''} · 预计 ${plan}`;
+  const head = `${fresh.length} 个待生成${words.length - fresh.length ? `，${words.length - fresh.length} 个已有卡片` : ''}`;
+  hint.textContent = `${head} · 预计 ${plan}`;
   if (!fresh.length) return;
+  // 一次超过 100 个词先确认（D55）：调用数与 token 跟着词数线性涨，手滑粘一大段不能就这么
+  // 开跑。布防时把状态格换成警告，放行后再收回来。
+  if (!bigBatchGate($('#draftBtn'), { count: fresh.length, label: `确认生成 ${fresh.length} 张` })) {
+    hint.textContent = `一次 ${fresh.length} 个词，预计 ${plan}——确认没问题就再点一次（5 秒内有效）`;
+    return;
+  }
+  hint.textContent = `${head} · 预计 ${plan}`;
 
   const btn = $('#draftBtn');
   const stop = $('#draftStop');

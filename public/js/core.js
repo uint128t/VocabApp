@@ -71,10 +71,10 @@ async function inChunks(items, worker, onProgress, signal) {
 // 一次定档摆几条（D37，用户定的）。批越小越保险、批越大固定开销摊得越薄。
 const VOTE_BATCH = 8;
 
-// 两种调用的实测单价（token）：定档一票 ≈106、生成义项一个词 ≈590。2026-10-01 按 deepseek 关掉
-// 推理段之后测的；定档那一项拿真机反推校准过（全表 906 条重判 287.7k ÷ (906×3) ≈ 106）。换个模型、
-// 或者哪天把推理段重新打开，这几个数就不作数了。只用来在开跑前报个量级，真账看 /api/usage。
-const COST = { vote: 106, entry: 590 };
+// 两种调用的实测单价（token）：定档一票 ≈215、生成义项一个词 ≈3400。2026-11-02 按 D55 把
+// 推理段开回 max 档之后测的（deepseek 实测：12 词生成 40.7k、6 条一票批次 1292 ÷ 6 ≈ 215）。
+// 推理段占大头（生成一个词 ~2650 是推理）。只用来在开跑前报个量级，真账看 /api/usage。
+const COST = { vote: 215, entry: 3400 };
 
 // token 数按人读的位数说：1500 → 1.5k，1200000 → 1.20M。
 function tokens(n) {
@@ -88,6 +88,34 @@ function estimate({ entries = 0, senses = 0 } = {}) {
   const calls = entries + Math.ceil(senses / VOTE_BATCH) * 3;
   const total = entries * COST.entry + senses * 3 * COST.vote;
   return `约 ${calls} 次调用 · ${tokens(total)} token`;
+}
+
+// 一次批量太大先拦一下（D55）：加词逐词「1 次生成 + 义项×3 票」、重构同量级，词数直接
+// 线性放大调用数与 token，手滑粘进去一大段不能就这么开跑。删除同款的两步内联确认（D17）：
+// 第一次点不放行，把按钮变成确认文案，5 秒内再点一次才真的开跑；超时、数量变了都算解除，
+// 自动恢复原文案。状态格里说明量级的话由调用方自己写。≤100 个词直接放行，不碰按钮。
+const BIG_BATCH = 100;
+
+export function bigBatchGate(btn, { count, label }) {
+  if (count <= BIG_BATCH) return true;
+  const armed = btn.dataset.big === String(count);
+  clearTimeout(btn._bigTimer);
+  if (armed) {
+    delete btn.dataset.big;
+    btn.classList.remove('armed');
+    if (btn._bigLabel) btn.textContent = btn._bigLabel;
+    return true;
+  }
+  btn._bigLabel = btn.textContent;
+  btn.dataset.big = String(count);
+  btn.classList.add('armed');
+  btn.textContent = label;
+  btn._bigTimer = setTimeout(() => {
+    delete btn.dataset.big;
+    btn.classList.remove('armed');
+    if (btn._bigLabel) btn.textContent = btn._bigLabel;
+  }, 5000);
+  return false;
 }
 
 // 用量表：批量跑起来 token 走得飞快，进度行里顺带把这轮的用量写上——看得见才好决定要不要收手。

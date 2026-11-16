@@ -532,6 +532,23 @@ button:disabled {
   color: var(--fg-muted);
 }
 
+/* 两步确认的布防态（D55）：大批量的「确认生成/确认重构」与删除同款，红了再点一次才跑。
+   写在 .btn.primary 之后，同权重靠后者赢，主按钮的紫底也要被盖住。 */
+.btn.armed {
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .btn.armed:not(:disabled):hover {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+
 .btn.ghost {
   background: transparent;
   border-color: transparent;
@@ -1590,6 +1607,10 @@ button:disabled {
 .list > .entry {
   animation: row-in 0.16s ease backwards;
   animation-delay: calc(min(var(--i, 0), 12) * 14ms);
+  /* 视口外的行跳过布局与绘制（几百行的表只有屏上十几行真的需要画）：
+     auto 会记住上次渲染的实际行高，滚动到哪补到哪，滚动条不跳。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 78px;
 }
 
 .card {

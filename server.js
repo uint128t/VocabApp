@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import dgram from 'node:dgram';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -85,6 +86,23 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// 带协商压缩的版本给中央分发器用：/api/entries 一份就 270KB+，手机那头走局域网也要实打实
+// 传这么多字节；gzip 后 JSON 能压到五分之一。错误响应与小于 2KB 的成功响应不值得压。
+function sendJsonGz(req, res, status, body) {
+  if (res.destroyed || res.writableEnded) return;
+  const buf = Buffer.from(JSON.stringify(body));
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+  if (buf.length > 2048 && /gzip/.test(String(req.headers['accept-encoding'] || ''))) {
+    headers['content-encoding'] = 'gzip';
+    headers.vary = 'accept-encoding';
+    res.writeHead(status, headers);
+    res.end(zlib.gzipSync(buf));
+    return;
+  }
+  res.writeHead(status, headers);
+  res.end(buf);
+}
+
 function sendError(res, status, code, message, details) {
   sendJson(res, status, { error: { code, message, ...(details ? { details } : {}) } });
 }
@@ -165,7 +183,7 @@ function commitEntries(store, items) {  return store.enqueue(() => {
 }
 
 function readEntries(store) {
-  const { entries, errors, stats } = parse(store.readFile());
+  const { entries, errors, stats } = store.readParsed();
   if (errors.length) {
     throw httpError(500, 'parseErrors', '词表解析失败，已拒绝读取', errors.slice(0, 20));
   }
@@ -850,7 +868,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       }
       if (!stat.isFile()) throw httpError(400, 'badPath', `这不是一个文件：${target}`);
       if (target === currentSettings().vocabFile) {
-        return { status: 200, body: { stats: parse(store.readFile()).stats, vocabFile: target, copied: false } };
+        return { status: 200, body: { stats: store.readParsed().stats, vocabFile: target, copied: false } };
       }
       let text;
       try {
@@ -1150,7 +1168,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
         });
         res.end(out.body);
       } else {
-        sendJson(res, out.status, out.body);
+        sendJsonGz(req, res, out.status, out.body);
       }
     } catch (e) {
       if (e.status) sendError(res, e.status, e.code, e.message, e.details);

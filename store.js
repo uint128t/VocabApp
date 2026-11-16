@@ -59,6 +59,25 @@ export function createStore({ file, backupDir, maxBackups = 30, fs = realFs }) {
 
   const readFile = () => fs.readFileSync(target(), 'utf8');
 
+  // 读 + 解析的合体，按文件指纹（大小 + mtime + inode）缓存解析结果。/api/entries、
+  // session 抽词、复判清单这些热路径每请求都要全表解析（100KB 词表 ~15ms），缓存之后
+  // 同一版文件只解析一次；Obsidian 那边一改，mtime 变了缓存自动失效，外部编辑不受影响。
+  let parsedCache = null;
+  const readParsed = () => {
+    const abs = target();
+    let stamp = '';
+    try {
+      const st = fs.statSync(abs);
+      stamp = `${st.size}:${st.mtimeMs}:${st.ino}`;
+    } catch {
+      stamp = '';
+    }
+    if (parsedCache && parsedCache.stamp === stamp) return parsedCache.parsed;
+    const text = fs.readFileSync(abs, 'utf8');
+    parsedCache = { stamp, parsed: { text, ...parse(text) } };
+    return parsedCache.parsed;
+  };
+
   const writeWithBackup = (text) => {
     const abs = target();
     fs.mkdirSync(backupDir, { recursive: true });
@@ -107,5 +126,5 @@ export function createStore({ file, backupDir, maxBackups = 30, fs = realFs }) {
     return { entries, stats };
   };
 
-  return { target, readFile, writeWithBackup, enqueue, selfCheck };
+  return { target, readFile, readParsed, writeWithBackup, enqueue, selfCheck };
 }
