@@ -186,21 +186,27 @@ test('sensesEntry in draft mode asks for senses without touching levels', async 
   // 补齐这一侧不提档位的事：字段清单里没有 level，也不提「投票」——定档是另一条路径。
   assert.ok(!/levelBasis/.test(body.messages[0].content));
   assert.ok(!/by voting|Do not decide the CEFR/.test(body.messages[0].content));
-  // 相近的候选必须并成一条（D55）：先写一条罩住主用的定义，要加再按拆分判据
-  // 加；拆分只有三类——同形异义、词性不同、知其一猜不到其二。
-  assert.match(body.messages[0].content, /if a single definition can cover two candidates, keep one sense/);
-  assert.match(body.messages[0].content, /the good feeling of a need being met/);
+  // 相近的候选必须并成一条（D55 立、D67 重写）：原则 + 少量示范例子，去重靠
+  // 可操作的「造句测试」；拆分只有三类——同形异义、词性不同、知其一猜不到其二。
+  assert.match(body.messages[0].content, /Two candidates are one sense whenever a single definition can cover both/);
+  assert.match(body.messages[0].content, /if you can write one sentence in which the word could mean either candidate, they are one sense/);
+  assert.match(body.messages[0].content, /name the shared core in one simple wording, not by joining the candidates/);
+  assert.match(body.messages[0].content, /the act of meeting a need and the feeling it produces are one sense/);
   assert.match(body.messages[0].content, /Split only for a real difference/);
-  // 词义要短，而且必须比词头更简单（D61/D62）：同义词更生僻时用朴素短语。
+  // 词义必须比词头更简单（D62），但不强制单词（D67）：难表达或同义更难时用短语。
   assert.match(body.messages[0].content, /The gloss must be easier than the headword/);
-  assert.match(body.messages[0].content, /a room with comfortable seating/);
-  // 不许拿近义词堆叠搪塞（D64 起；D66 撤掉逐词特例锚点，改成输出前逐条自检）
-  assert.match(body.messages[0].content, /Do not hedge: a gloss is one word or one short phrase/);
-  assert.match(body.messages[0].content, /Two definitions that are synonyms are one sense/);
-  // 例句要展示意思而不是复述释义；收尾必须逐条自检、不合格重写（D66）
+  assert.match(body.messages[0].content, /do not force a single word/);
+  // 不许拿近义词堆叠搪塞（D64 立、D67 改成原则措辞，删逐词特例）
+  assert.match(body.messages[0].content, /Give one clear wording, not a menu/);
+  assert.match(body.messages[0].content, /never join separate descriptions or alternative synonyms/);
+  assert.match(body.messages[0].content, /two definitions that are synonyms of each other are always one sense/);
+  // 例句要展示意思而不是复述释义；收尾逐条自检、义项成对造句去重、不合格重写（D66/D67）
   assert.match(body.messages[0].content, /not restate the gloss/);
   assert.match(body.messages[0].content, /Before you output, verify every definition and example against these rules, one by one/);
+  assert.match(body.messages[0].content, /for each pair of senses try to write one sentence in which the word could mean either/);
   assert.match(body.messages[0].content, /Rewrite anything that fails a check, then check it again/);
+  // 历轮攒下的逐词失败补丁必须已删干净（D67）：这些词不再出现在提示词里。
+  assert.ok(!/lounge|laze|lobby|dreary|come up with|a blow of|fierce|harsh|lookout/.test(body.messages[0].content));
   const sent = JSON.parse(body.messages[1].content);
   assert.deepEqual(sent, { word: 'absorb', current: null, withChinese: true });
 });
