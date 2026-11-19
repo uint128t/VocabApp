@@ -194,9 +194,13 @@ test('sensesEntry in draft mode asks for senses without touching levels', async 
   // 词义要短，而且必须比词头更简单（D61/D62）：同义词更生僻时用朴素短语。
   assert.match(body.messages[0].content, /The gloss must be easier than the headword/);
   assert.match(body.messages[0].content, /a room with comfortable seating/);
-  // 不许拿近义词堆叠搪塞（D63 实测三家仍爱写 dull and depressing）
-  assert.match(body.messages[0].content, /Do not hedge: a gloss must not stack near-synonyms/);
+  // 不许拿近义词堆叠搪塞（D64 起；D66 撤掉逐词特例锚点，改成输出前逐条自检）
+  assert.match(body.messages[0].content, /Do not hedge: a gloss is one word or one short phrase/);
   assert.match(body.messages[0].content, /Two definitions that are synonyms are one sense/);
+  // 例句要展示意思而不是复述释义；收尾必须逐条自检、不合格重写（D66）
+  assert.match(body.messages[0].content, /not restate the gloss/);
+  assert.match(body.messages[0].content, /Before you output, verify every definition and example against these rules, one by one/);
+  assert.match(body.messages[0].content, /Rewrite anything that fails a check, then check it again/);
   const sent = JSON.parse(body.messages[1].content);
   assert.deepEqual(sent, { word: 'absorb', current: null, withChinese: true });
 });
