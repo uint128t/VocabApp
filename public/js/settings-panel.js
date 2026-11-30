@@ -2,6 +2,7 @@
 
 import { $, api, toast, report, fillSelect, fillOptions, LABELS, activateTab, deliverFile, setDeployment, runningInApp, prefs } from './core.js';
 import { initMigrate } from './migrate.js';
+import { refreshSyncChip } from './sync-ui.js';
 
 const THEME_KEY = 'vocab-theme';
 // 说法表在 core 的 LABELS 里：设置页的下拉用全称，顶栏那颗按钮用短版（长标签会把顶栏顶出横滚）。
@@ -110,6 +111,8 @@ async function saveSettings(patch, notice) {
     report($('#saveState'), `${notice || '设置已保存'}${restart ? ' · 端口或访问范围改了，重启服务后生效' : ''}`);
     if (switched && vocabFileReload) await vocabFileReload();
     if (panelsReload) await panelsReload();
+    // 刚打开或改完同步，顶栏那颗芯片立刻对一遍，不用等下一轮轮询
+    await refreshSyncChip();
     return true;
   } catch (e) {
     report($('#saveState'), `保存失败：${e.message}`, true);
@@ -193,6 +196,11 @@ async function loadSettings() {
     // 没密钥的提示按存储方式说人话：桌面密钥在 .env，移动版在应用沙盒里
     $('#keyFlag').textContent = body.hasKey ? '' : body.keysFile ? '还没有任何密钥' : '.env 里没有密钥';
     fillSelect($('#newModelKey'), keyNames, keyNames[0]);
+    // 同步这一组：仓库、分支、密钥名，密钥下拉与模型候选共用 .env 里那批名字
+    $('#syncOn').checked = Boolean(settings.sync.enabled);
+    $('#syncRepo').value = settings.sync.repo || '';
+    $('#syncBranch').value = settings.sync.branch || '';
+    fillSelect($('#syncKey'), keyNames, settings.sync.keyName || keyNames[0]);
     $('#promptEntry').value = settings.prompts.entry || '';
     $('#promptJudge').value = settings.prompts.judge || '';
     $('#contractEntry').textContent = body.contracts.entry;
@@ -219,6 +227,12 @@ function settingsFromForm() {
     prompts: {
       entry: $('#promptEntry').value.trim() || null,
       judge: $('#promptJudge').value.trim() || null,
+    },
+    sync: {
+      enabled: $('#syncOn').checked,
+      repo: $('#syncRepo').value.trim(),
+      branch: $('#syncBranch').value.trim(),
+      keyName: $('#syncKey').value,
     },
   };
 }
@@ -539,6 +553,23 @@ $('#testModel').addEventListener('click', async () => {
     report(out, `连通 OK · ${res.model} · ${res.latencyMs}ms`);
   } catch (e) {
     report(out, `不通：${e.message}${e.details ? ` · ${e.details}` : ''}`, true);
+  }
+});
+
+// 测连接拿的是**表单里那份**（还没保存也试得通），跟「测试连通」那颗一个路子
+$('#syncTest').addEventListener('click', async () => {
+  const out = $('#syncState');
+  out.textContent = '测试中…';
+  out.className = 'save-state';
+  try {
+    const res = await api('/api/sync/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ repo: $('#syncRepo').value.trim(), branch: $('#syncBranch').value.trim(), keyName: $('#syncKey').value }),
+    });
+    report(out, `连得上 ${res.repo}（${res.branch}）`);
+  } catch (e) {
+    report(out, `不通：${e.message}`, true);
   }
 });
 

@@ -270,6 +270,60 @@ function text(...parts) {
   return parts.filter(Boolean).join(' ');
 }
 
+// 并排 diff：设备迁移的逐块比对与同步的逐词冲突都用它（同一个形状，看着就是一回事）。
+function remoteOnlyView(content) {
+  const pre = document.createElement('pre');
+  pre.className = 'mig-diff';
+  pre.textContent = content;
+  return pre;
+}
+
+// 极简行级 diff：掐掉公共前缀/后缀，中间不同的行双栏并排、上色。
+function diffView(localText, remoteText) {
+  const l = (localText || '').split('\n');
+  const r = (remoteText || '').split('\n');
+  let pre = 0;
+  while (pre < l.length && pre < r.length && l[pre] === r[pre]) pre += 1;
+  let post = 0;
+  while (post < l.length - pre && post < r.length - pre && l[l.length - 1 - post] === r[r.length - 1 - post]) post += 1;
+  const lMid = l.slice(pre, l.length - post);
+  const rMid = r.slice(pre, r.length - post);
+
+  const grid = document.createElement('div');
+  grid.className = 'mig-diff-grid';
+  const col = (label, lines, cls) => {
+    const c = document.createElement('div');
+    const h = document.createElement('div');
+    h.className = 'mig-diff-head';
+    h.textContent = label;
+    c.append(h);
+    const pre1 = document.createElement('pre');
+    pre1.className = 'mig-diff';
+    l.slice(0, pre).forEach((line) => {
+      const d = document.createElement('div');
+      d.className = 'mig-diff-line';
+      d.textContent = line || ' ';
+      pre1.append(d);
+    });
+    lines.forEach((line) => {
+      const d = document.createElement('div');
+      d.className = `mig-diff-line ${cls}`;
+      d.textContent = line || ' ';
+      pre1.append(d);
+    });
+    l.slice(l.length - post).forEach((line) => {
+      const d = document.createElement('div');
+      d.className = 'mig-diff-line';
+      d.textContent = line || ' ';
+      pre1.append(d);
+    });
+    c.append(pre1);
+    return c;
+  };
+  grid.append(col('本机', lMid, 'local'), col('远端', rMid, 'remote'));
+  return grid;
+}
+
 function fillSelect(sel, values, current) {
   sel.innerHTML = '';
   if (sel.dataset.noEmpty !== '1') {
@@ -347,6 +401,8 @@ export {
   inChunks,
   usageMeter,
   estimate,
+  diffView,
+  remoteOnlyView,
   fitChrome,
   deliverFile,
   setDeployment,

@@ -2,7 +2,7 @@
 // 一样跳过、单边直接搬、两边都有且不同就把两版并排摆出来（词表按章节、设置按字段、密钥按名字），
 // 让用户逐项选。冲突未全部拍板前，「应用选择」保持禁用。词表路径不参与——各设备各自一份。
 
-import { $, api, report, deliverFile, runningInApp, loopback } from './core.js';
+import { $, api, report, deliverFile, runningInApp, loopback, diffView, remoteOnlyView } from './core.js';
 
 let reload = async () => {}; // 由 settings-panel 接进来：重读设置、词表与轮次面板
 
@@ -215,59 +215,6 @@ function renderVocab(box) {
     }
     box.append(row);
   }
-}
-
-function remoteOnlyView(text) {
-  const pre = document.createElement('pre');
-  pre.className = 'mig-diff';
-  pre.textContent = text;
-  return pre;
-}
-
-// 极简行级 diff：掐掉公共前缀/后缀，中间不同的行双栏并排、上色。
-function diffView(localText, remoteText) {
-  const l = (localText || '').split('\n');
-  const r = (remoteText || '').split('\n');
-  let pre = 0;
-  while (pre < l.length && pre < r.length && l[pre] === r[pre]) pre += 1;
-  let post = 0;
-  while (post < l.length - pre && post < r.length - pre && l[l.length - 1 - post] === r[r.length - 1 - post]) post += 1;
-  const lMid = l.slice(pre, l.length - post);
-  const rMid = r.slice(pre, r.length - post);
-
-  const grid = document.createElement('div');
-  grid.className = 'mig-diff-grid';
-  const col = (label, lines, cls) => {
-    const c = document.createElement('div');
-    const h = document.createElement('div');
-    h.className = 'mig-diff-head';
-    h.textContent = label;
-    c.append(h);
-    const pre1 = document.createElement('pre');
-    pre1.className = 'mig-diff';
-    l.slice(0, pre).forEach((line) => {
-      const d = document.createElement('div');
-      d.className = 'mig-diff-line';
-      d.textContent = line || ' ';
-      pre1.append(d);
-    });
-    lines.forEach((line) => {
-      const d = document.createElement('div');
-      d.className = `mig-diff-line ${cls}`;
-      d.textContent = line || ' ';
-      pre1.append(d);
-    });
-    l.slice(l.length - post).forEach((line) => {
-      const d = document.createElement('div');
-      d.className = 'mig-diff-line';
-      d.textContent = line || ' ';
-      pre1.append(d);
-    });
-    c.append(pre1);
-    return c;
-  };
-  grid.append(col('本机', lMid, 'local'), col('远端', rMid, 'remote'));
-  return grid;
 }
 
 // ---- 设置：按字段 ----

@@ -38,10 +38,12 @@
           <h1 id="panelTitle">加词</h1>
           <div class="topbar-tools">
             <span id="keyFlag" class="key-flag" hidden>.env 里没有密钥</span>
+            <button id="syncChip" class="btn ghost sync-chip" type="button" hidden>已同步</button>
             <label class="inline-field"><span class="field-label">模型</span> <select id="model" data-no-empty="1"></select></label>
             <button id="themeBtn" class="btn ghost" type="button" title="切换深浅色">主题</button>
             <button id="reload" class="btn ghost" type="button">重新读取</button>
           </div>
+          <div id="syncSheet" class="sync-sheet" hidden></div>
         </header>
 
         <main class="content">
@@ -156,6 +158,32 @@
                   <span id="vocabTransfer" class="save-state"></span>
                 </div>
                 <p class="hint">导出与导入都是整份 Markdown：导入前自动备份当前词表，解析不过的文件会被原样拒收。</p>
+              </fieldset>
+
+              <fieldset>
+                <legend>双端同步</legend>
+                <div class="row">
+                  <label class="check"><input id="syncOn" type="checkbox" /> 与远端仓库同步</label>
+                  <label class="inline-field">仓库
+                    <input id="syncRepo" type="text" placeholder="owner/repo" />
+                  </label>
+                  <label class="inline-field">分支
+                    <input id="syncBranch" type="text" placeholder="main" />
+                  </label>
+                  <label class="inline-field">密钥
+                    <select id="syncKey" data-no-empty="1"></select>
+                  </label>
+                </div>
+                <div class="row">
+                  <button id="syncTest" class="btn" type="button">测试连接</button>
+                  <span id="syncState" class="save-state"></span>
+                </div>
+                <p class="hint">
+                  远端放一个 GitHub 私有仓库，里面只有词表与复习日志两个文件：每次同步先拉下来按词三方合并，再推一个
+                  commit。改完词表自己就跟上——顶栏那颗芯片报当前状态，点开能立即同步、拍板冲突。
+                  密钥要给它<b>这个仓库的 Contents 读写</b>权限：桌面版写在 <code>.env</code> 的
+                  <code>VOCAB_KEY_名字=…</code>，手机用下面的密钥管理存。
+                </p>
               </fieldset>
 
               <fieldset>

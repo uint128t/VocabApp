@@ -1535,6 +1535,90 @@ button:disabled {
   }
 }
 
+/* ---- 顶栏的同步芯片与浮层（D68）---- */
+/* 芯片只报状态，动词都在浮层里。颜色全走「字与描边」，底色仍是中性面——深色里大片的紫会发闷。 */
+.sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sync-chip::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fg-muted);
+}
+
+.sync-chip.sync-busy::before {
+  background: var(--accent);
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+.sync-chip.sync-bad {
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+
+.sync-chip.sync-bad::before {
+  background: var(--danger);
+}
+
+/* 打开着的高亮排在最后：芯片自己就是浮层的开关，得看得出「现在开着」。 */
+.sync-chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.sync-sheet {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: max(22px, calc((100% - var(--content-w)) / 2 + 22px));
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(460px, calc(100vw - 28px));
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
+  padding: 12px 14px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+  animation: rise-in 0.16s ease-out;
+}
+
+.sync-sheet-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.sync-line.bad {
+  color: var(--danger);
+}
+
+.sync-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
 /* ---- 提示条 ---- */
 /* 动效词汇表：rise-in 是「新东西出现」的通用一下，fade-in 给就地展开的内容，
    pop-in 给会消失的东西（标签、票框），pulse-soft 只用来标「还在跑」。 */
@@ -1734,7 +1818,9 @@ button:disabled {
   /* 导航已经吸顶，标题与工具跟着一起吸会挤掉两行内容；窄屏下让它随页面滚走，
      面板名与当前导航项重复，模型与主题是设定一次就完的事。 */
   .topbar {
-    position: static;
+    /* relative 而不是 static：一样随页面滚走，但同步浮层（.sync-sheet）得有个定位基准，
+       否则窄屏下它会按整页高度摆到看不见的地方去。 */
+    position: relative;
     flex-wrap: nowrap;
     padding: 10px 14px;
     gap: 8px;
