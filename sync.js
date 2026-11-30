@@ -19,10 +19,10 @@ const syncError = (code, message, details) => {
 const linesOf = (text) => String(text ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
 
 // ---------------------------------------------------------------------------
-// 复习日志：一行一个 JSON（带 id 与 ts），只追加。合并就是按 id 取并集、按时间排；
-// 解析不了的行原样保留在末尾（按整行去重），不丢任何一边的东西。
+// 复习日志：一行一个 JSON（带 id 与 ts），只追加。既然只追加，合并就没有「谁删了」这一说，
+// 也不需要共同祖先——两边取并集、按时间排；解析不了的行原样保留在末尾（按整行去重）。
 // ---------------------------------------------------------------------------
-export function mergeLog(base, ours, theirs) {
+export function mergeLog(ours, theirs) {
   const entries = new Map();
   const raw = [];
   const seenRaw = new Set();
@@ -439,7 +439,7 @@ export function createSync({
       const curV = store.readFile();
       const curL = readText(logPath());
       if (curV !== expect.vocab) throw syncError('syncLocalChanged', '同步期间本机词表被改了，重算一次');
-      const logText = curL === expect.log ? log : mergeLog(expect.log, curL, log);
+      const logText = curL === expect.log ? log : mergeLog(curL, log);
       if (vocab !== curV) store.writeWithBackup(vocab);
       if (logText !== curL) writeLog(logText);
       return { vocab, log: logText };
@@ -448,12 +448,27 @@ export function createSync({
   let running = null;
   let timer = null;
   let poller = null;
+  let startupTimer = null;
 
   const finish = (s, result, err) => {
     s.lastResult = result;
     s.lastSync = now().toISOString();
     s.lastError = err ? { code: err.code, message: err.message, at: s.lastSync } : null;
+    s.attempts = err ? (s.attempts || 0) + 1 : 0;
   };
+
+  // 失败退避（README §7.4）：第 1 次失败后等 1 分，之后 5 分、15 分，再往后每小时一次。
+  // 只有自动轮次受它管——手动「立即同步」永远照发，改完词表想马上看到远端跟上是人应有的能力。
+  const BACKOFF_MS = [60_000, 300_000, 900_000, 3_600_000];
+  const backoffWindow = (attempts) => BACKOFF_MS[Math.min(Math.max(attempts, 1), BACKOFF_MS.length) - 1];
+  const inBackoff = (s) => {
+    if (s.lastResult !== 'error' || !s.lastError) return false;
+    const at = Date.parse(s.lastError.at || s.lastSync || '');
+    return !Number.isNaN(at) && now().getTime() - at < backoffWindow(s.attempts || 1);
+  };
+  // 重试也救不回来的错误（密钥不对、仓库不存在、额度用完）：连「本机改了所以再试一次」都先按住，
+  // 否则一次没配好的同步会在用户每改一个词时被重新敲一遍。
+  const RETRYLESS = new Set(['syncUnauthorized', 'syncNoRepo', 'syncRateLimited']);
 
   const status = (s = readState()) => {
     const cfg = settings();
@@ -473,6 +488,11 @@ export function createSync({
       dirty: dirty(s, L),
       localOk: L !== null,
       running: Boolean(running),
+      // 失败退避的下一趟大概什么时候（前端据此告诉用户「它还会自己试」）
+      nextTry:
+        s.lastResult === 'error' && s.lastError?.at
+          ? new Date(Date.parse(s.lastError.at) + backoffWindow(s.attempts || 1)).toISOString()
+          : null,
     };
   };
 
@@ -552,7 +572,7 @@ export function createSync({
           const base = firstTime ? {} : s.base;
           const mv = mergeVocab({ base: base[VOCAB_NAME], ours: L.vocab, theirs: R[VOCAB_NAME] });
           if (mv.error) throw syncError(mv.error.code, mv.error.message, mv.error.details);
-          const ml = mergeLog(base[LOG_NAME] ?? '', L.log, R[LOG_NAME] ?? '');
+          const ml = mergeLog(L.log, R[LOG_NAME] ?? '');
           const written = await writeLocal({ vocab: mv.text, log: ml, expect: L });
           s.head = ref.sha;
           s.base = remoteBase(R);
@@ -571,8 +591,9 @@ export function createSync({
           break;
         } catch (e) {
           if ((e.code === 'syncRace' || e.code === 'syncLocalChanged') && attempt < 3) continue;
-          finish(s, 'error', e);
-          s.attempts = (s.attempts || 0) + 1;
+          // 词表文件被挪走、没权限之类的原生错误也收进同步这一族，界面才不会端出一句 ENOENT
+          const mapped = String(e.code || '').startsWith('sync') ? e : syncError('syncLocalBroken', `本机词表读不出来：${e.message}`);
+          finish(s, 'error', mapped);
           break;
         }
       }
@@ -599,21 +620,34 @@ export function createSync({
   const touch = () => {
     const cfg = settings();
     if (!cfg.enabled || !cfg.repo) return;
-    if (!dirty(readState(), safeLocal())) return;
+    const s = readState();
+    if (!dirty(s, safeLocal())) return;
+    if (RETRYLESS.has(s.lastError?.code) && inBackoff(s)) return;
     schedule();
   };
 
   const start = () => {
-    const t = setTimeout(() => run({ reason: 'startup' }).catch(() => {}), startupDelayMs);
-    t.unref?.();
-    poller = setInterval(() => run({ reason: 'poll' }).catch(() => {}), pollMs);
+    startupTimer = setTimeout(() => {
+      startupTimer = null;
+      run({ reason: 'startup' }).catch(() => {});
+    }, startupDelayMs);
+    startupTimer.unref?.();
+    poller = setInterval(() => {
+      const cfg = settings();
+      // 没开同步就不必读词表和状态文件了——这个轮次是常驻的，关掉功能不该还在后台转。
+      if (!cfg.enabled || !cfg.repo) return;
+      if (inBackoff(readState())) return;
+      run({ reason: 'poll' }).catch(() => {});
+    }, pollMs);
     poller.unref?.();
   };
   const stop = () => {
     if (poller) clearInterval(poller);
     if (timer) clearTimeout(timer);
+    if (startupTimer) clearTimeout(startupTimer);
     poller = null;
     timer = null;
+    startupTimer = null;
   };
 
   // 解决一处冲突：选本机或远端那一版（某一边为空就是删除），写盘、摘掉这条；全解决完立刻推。

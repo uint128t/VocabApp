@@ -197,14 +197,14 @@ test('mergeLog unions by id, sorts by ts, keeps unparsable lines once', () => {
   // 本地是按时间追加的，天然有序
   const ours = `${l('b', 1000)}\n${l('a', 3000)}\n# comment\n`;
   const theirs = `${l('c', 2000)}\n${l('a', 3000)}\n# comment\n# theirs\n`;
-  const out = mergeLog('', ours, theirs);
+  const out = mergeLog(ours, theirs);
   assert.deepEqual(out.trim().split('\n'), [l('b', 1000), l('c', 2000), l('a', 3000), '# comment', '# theirs']);
   // 远端没有新东西时原样返回本地，不触发无谓的重写
-  assert.equal(mergeLog('', ours, `${l('a', 3000)}\n`), ours);
+  assert.equal(mergeLog(ours, `${l('a', 3000)}\n`), ours);
   // 两边乱序进来也按时间排好
-  const shuffled = mergeLog('', `${l('a', 3000)}\n${l('b', 1000)}\n`, '');
+  const shuffled = mergeLog(`${l('a', 3000)}\n${l('b', 1000)}\n`, '');
   assert.equal(shuffled, `${l('b', 1000)}\n${l('a', 3000)}\n`);
-  assert.equal(mergeLog('', '', ''), '');
+  assert.equal(mergeLog('', ''), '');
 });
 
 test('the real vocabulary merges with itself cleanly', () => {

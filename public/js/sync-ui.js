@@ -187,6 +187,11 @@ function renderSheet() {
 
   if (!status.localOk) line(box, 'sync-line bad', '本机词表现在读不出来，先把它修好再同步。');
   if (status.lastResult === 'error' && status.lastError) line(box, 'sync-line bad', `上次没成：${status.lastError.message}`);
+  // 退避期间芯片一直停在「失败」，不说清像是不再管了
+  if (status.nextTry) {
+    const mins = Math.max(1, Math.round((Date.parse(status.nextTry) - Date.now()) / 60000));
+    line(box, 'sync-line', `约 ${mins} 分后自己再试一轮；修好了点「立即同步」马上试。`);
+  }
   if (status.lastResult === 'firstChoice') renderFirstChoice(box, state);
   if (status.conflicts.length) {
     line(box, 'sync-line', `${status.conflicts.length} 处冲突，选完之前不推`);

@@ -6,7 +6,7 @@
 
 词表真身在 Obsidian 库里，工具按**设置页里填的那个路径**去读写它（保存后立即生效，不用重启）。这个路径是唯一的来源——工具目录里没有软链，也没有「两处对齐」这回事（§4.8）。
 
-`node --test` 是全部测试，284 条。
+`node --test` 是全部测试，288 条。
 
 这份文档是唯一权威规格：数据格式、决策记录（D1–D68）、模块接口、AI 契约、本地 API、配置密钥、测试与踩坑，全在里面。接手时读完这一份就够了。它合并了早先的 `Vocabulary-app-design.md`、`Vocabulary-format.md`、`Vocabulary-app-handoff.md`，那三份已经删除。
 
@@ -399,7 +399,7 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | `POST /api/migrate/commit` | `{vocabText?,settings?,keys?}` | 按用户在冲突面板里拍板的结果写盘，**先密钥后设置**（模型候选的密钥名要能对上同一包里带来的密钥）；词表替换留备份、坏文件拒收 |
 | `POST /api/open-config` | `{which:'env'\|'settings'}` | `{ok,file}`；用系统编辑器打开配置文件（不改内容） |
 | `POST /api/test-model` | `{model?, baseUrl?, keyName, extra?}` | `{ok,model,baseUrl,latencyMs}`；密钥名不存在 `400 badKeyName` |
-| `GET /api/sync` | — | 同步状态：`{enabled,repo,branch,keyName,hasToken,head,lastSync,lastApplied,lastResult,lastError,conflicts,dirty,localOk,running}`（D68，见 §4.10） |
+| `GET /api/sync` | — | 同步状态：`{enabled,repo,branch,keyName,hasToken,head,lastSync,lastApplied,lastResult,lastError,nextTry,conflicts,dirty,localOk,running}`（D68，见 §4.10） |
 | `POST /api/sync/run` | `{first?:'remote'\|'local'\|'merge'}` | 跑一轮同步，**回的就是上面那份状态**；失败不抛，收在 `lastResult:'error'` 与 `lastError` 里（芯片要显示上一次的结果）。`first` 只在首次同步用；给了别的值 `400 badFirst`；同步没开时 `lastResult` 为空并带 `reason:'disabled'`，一个请求都不发 |
 | `POST /api/sync/resolve` | `{word, side:'ours'\|'theirs'}` | 拍板一处冲突并接着推：回新状态。`side` 非法 `400 badSide`；清单里没这个词 `404 conflictNotFound`（浮层开着的时候后台又同步过一轮）；写盘规划不过 `422 badResolve` |
 | `POST /api/sync/test` | `{repo?, branch?, keyName?}` | 探仓库认不认、这把钥匙有没有权限，一个文件都不动；**没保存的表单值也能试**（给了就用给的）。`{ok,repo,branch}`；仓库不存在 `404 syncNoRepo`、密钥不对 `401 syncUnauthorized` |
@@ -464,7 +464,7 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | 同步被 GitHub 拒（401 / 403 无权限 / 仓库不存在） | `syncUnauthorized`（401）/ `syncNoRepo`（404）；403 看额度头：`x-ratelimit-remaining: 0` 报 `syncRateLimited`（429）并带上恢复时间，其余算权限不够 |
 | 同步时别的设备刚推过（更新 ref 回 422） | `syncRace` → 重拉重合，一轮最多三次；第三次还撞就记进 `lastError` 等下一次触发 |
 | 同步时发现本机词表在这期间被改了 | `syncLocalChanged` → 拿新内容重算一遍，绝不把刚写的东西盖掉 |
-| 远端那份词表解析不过 / 本机这份解析不过 | `syncBadRemote`（422）/ `syncLocalBroken`（422），两边都不动；合并结果自己解析不过或词集合与预期不符 → `syncBadMerge`（422），一个字不写 |
+| 远端那份词表解析不过 / 本机这份解析不过 / 本机这份根本读不出来（被挪走、没权限） | `syncBadRemote`（422）/ `syncLocalBroken`（422），两边都不动；合并结果自己解析不过或词集合与预期不符 → `syncBadMerge`（422），一个字不写 |
 | GitHub 服务端 5xx | `syncRemoteError`（502），与断网同样处理 |
 | 拍板冲突时 `side` 不是 `ours`/`theirs`，或清单里已没这个词 | `400 badSide` / `404 conflictNotFound`；写回规划不过 `422 badResolve` |
 
@@ -472,11 +472,11 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 
 一个文件三层，从上往下都能单独喂出来测：
 
-- **合并（纯函数）**：`mergeVocab({base, ours, theirs})` 按**词头**三方比对，比较的内容是「主行 + 全部义项行」这一整块，匹配键与 `parse` 判重复同口径（小写词头）。两边改得一样算无事；只一边改取那边；改得不同进冲突清单；一边删一边改也是冲突（某一边为空就是删除）。**画布是远端文本**，本地的改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不做全量序列化（D4），远端里解析器不认识的行原样留着，每条改动都在滚动后的文本上现算锚点（D57 那类挤位坑）。本地对非词条行（注释之类）的增删按「它原来跟在哪个词后面」搬回画布（`carryStray`）。合并完先 `parse` 一遍结果，再核一遍词集合与预期一致，两处对不上都报 `syncBadMerge` 且不写。`mergeLog(base, ours, theirs)` 把复习日志按 `id` 取并集、按 `ts` 排，解析不了的行整行去重留在末尾。`diffCounts(base, local)` 把「远端没动」当特例跑一遍合并，只取计数，用来写 commit 说明。
+- **合并（纯函数）**：`mergeVocab({base, ours, theirs})` 按**词头**三方比对，比较的内容是「主行 + 全部义项行」这一整块，匹配键与 `parse` 判重复同口径（小写词头）。两边改得一样算无事；只一边改取那边；改得不同进冲突清单；一边删一边改也是冲突（某一边为空就是删除）。**画布是远端文本**，本地的改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不做全量序列化（D4），远端里解析器不认识的行原样留着，每条改动都在滚动后的文本上现算锚点（D57 那类挤位坑）。本地对非词条行（注释之类）的增删按「它原来跟在哪个词后面」搬回画布（`carryStray`）。合并完先 `parse` 一遍结果，再核一遍词集合与预期一致，两处对不上都报 `syncBadMerge` 且不写。`mergeLog(ours, theirs)` 把复习日志按 `id` 取并集、按 `ts` 排，解析不了的行整行去重留在末尾——日志只追加，所以它没有 base 参数，也不存在「一边删了要跟着删」。`diffCounts(base, local)` 把「远端没动」当特例跑一遍合并，只取计数，用来写 commit 说明。
 - **传输（`createGitHub`）**：只走 GitHub 的 git data API 七个端点——读 ref、探测仓库、按 commit 读两份文件、建 blob、建 tree、建 commit、更新 ref。读文件钉在 commit 上，两个文件一定来自同一版。推的时候 `force:false`：被别的设备抢先就是 422，交给编排层重拉重合。空仓库（分支还没建）走「建 commit + 建 ref」；分支有了里面却没词表（仓库只放了 README）当首推处理，parent 用当前 head。每个请求带超时，状态码映射成 §4.9 那一网 `sync*`。
-- **编排（`createSync`）**：状态在 `.state/sync.json`——`head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts`、`lastSync / lastResult / lastError`、`lastApplied`（远端内容落到本机那一刻，前端据此重读词表）、`attempts`。single-flight：`running` 期间再来一次直接复用同一轮。一轮的顺序是读 ref →（没动且本机不脏就只发这一个请求）→ 拉两份文件 → 合并 → 在 store 队列里 CAS 写本地 → `base := 远端` → 有冲突就停在这里不推，无冲突且本机有新增就推一个 commit。写本地之前把同步期间新追加的评分并进去（`mergeLog`），一条不丢。触发有四条：启动 3 秒后一次、每条写盘 POST 之后 `touch()` 比指纹排 8 秒防抖、进程活着每 20 秒兜一次外部编辑（Obsidian 手改）、手机切后台由前端用 `keepalive` 的 fetch 推一次。失败退避 1 分 → 5 分 → 15 分 → 之后每小时。
+- **编排（`createSync`）**：状态在 `.state/sync.json`——`head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts`、`lastSync / lastResult / lastError`、`lastApplied`（远端内容落到本机那一刻，前端据此重读词表）、`attempts`。single-flight：`running` 期间再来一次直接复用同一轮。一轮的顺序是读 ref →（没动且本机不脏就只发这一个请求）→ 拉两份文件 → 合并 → 在 store 队列里 CAS 写本地 → `base := 远端` → 有冲突就停在这里不推，无冲突且本机有新增就推一个 commit。写本地之前把同步期间新追加的评分并进去（`mergeLog`），一条不丢。触发有四条：启动 3 秒后一次、每条写盘 POST 之后 `touch()` 比指纹排 8 秒防抖、进程活着每 20 秒兜一次外部编辑（Obsidian 手改）、手机切后台由前端用 `keepalive` 的 fetch 推一次。失败退避 1 分 → 5 分 → 15 分 → 之后每小时（看 `attempts`，成功一次就归零）：退避只管**自动轮次**——20 秒那一趟在窗口里直接跳过，连词表都不读；手动「立即同步」永远照发。密钥不对 / 仓库不存在 / 额度用完这三类重试也救不回来，改词触发的那一趟同样按住。同步关掉时兜底轮次一个请求都不发、文件也不读（`stop()` 连还没到点的启动那一趟一起取消）。状态里带 `nextTry`，浮层据此写「约 N 分后自己再试一轮」，芯片停在「失败」时不至于看着像已经不管了；读本机词表失败（被挪走、没权限）收成 `syncLocalBroken`，不把裸 `ENOENT` 端给用户。
 - **首次同步**：本机没有 `base` 而远端已有词表时，什么都不动，回 `lastResult: 'firstChoice'` 让人先定一次——以远端为准（默认，本机那份进备份）/ 以本机为准 / 逐词比对。逐词比对的 base 取**空**：没有共同祖先时「各自加了什么」才是真相，拿远端当 base 会把远端独有的词判成本机删除。
-- **界面**（`sync-ui.js`）：顶栏芯片只报状态（已同步 / 待同步 / 同步中 / N 处冲突 / 失败 / 要先定一次），点开浮层才动手；冲突用 `core.diffView` 的两栏并排（与设备迁移同一形状），选完一边就写回并接着推。设置页那组的「测试连接」把**表单里**的仓库、分支、密钥名发给 `/api/sync/test`，还没保存也试得通。
+- **界面**（`sync-ui.js`）：顶栏芯片只报状态（已同步 / 待同步 / 同步中 / N 处冲突 / 失败 / 要先定一次），点开浮层才动手；冲突用 `core.diffView` 的两栏并排（与设备迁移同一形状），选完一边就写回并接着推。设置页那组的「测试连接」把**表单里**的仓库、分支、密钥名发给 `/api/sync/test`，还没保存也试得通。浮层在开头说清两处「现在动不了」：本机词表读不出来、上次为什么没成；失败时再补一行「约 N 分后自己再试一轮」（状态里的 `nextTry`）。密钥名对不上这种情况到不了这里——`settings.json` 每次读都重校验，密钥被删会让整份设置退回默认值并在设置页报 `settingsUnreadable`，芯片于是直接不见。
 - **随行口径**：手机把词表用回应用内那份（D48 的入口），同步把内容拉进沙盒；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这两个文件，会在手机 Obsidian 里留一份落后的可编辑副本，建议把它俩放进它的 ignore paths。api.github.com 国内直连时好时坏：手机代理是 VPN 模式（Clash、sing-box 那类）时内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，内容两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务。
 
 ---
@@ -505,7 +505,7 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 
 ## 6. 测试
 
-`node --test`（脚本写成 `node --test test/*.test.js`：裸 `--test` 会把 `test/` 下每个 `.js` 都当测试文件跑一遍，共享夹具 `test/real-vocab.js` 与假远端 `test/fake-github.js` 因此会被多算），零依赖，284 条。所有文件测试跑在 `os.tmpdir()` 的 fixture 或副本上；只有「真实词表往返 / 字母序」那几个用例读真身的词表（路径从 `settings.json` 的 `vocabFile` 取），**测试不写真实词表**。
+`node --test`（脚本写成 `node --test test/*.test.js`：裸 `--test` 会把 `test/` 下每个 `.js` 都当测试文件跑一遍，共享夹具 `test/real-vocab.js` 与假远端 `test/fake-github.js` 因此会被多算），零依赖，288 条。所有文件测试跑在 `os.tmpdir()` 的 fixture 或副本上；只有「真实词表往返 / 字母序」那几个用例读真身的词表（路径从 `settings.json` 的 `vocabFile` 取），**测试不写真实词表**。
 
 | 文件 | 数量 | 覆盖 |
 |---|---|---|
@@ -517,7 +517,7 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 | `test/cefr.test.js` | 14 | 括号剥离、词形归并、**词根推测（两轮剥前缀后缀、根不在表里就表外）**、常用度兜底、表外不猜、真实词表全量跑（命中率下限）、数据文件自检 |
 | `test/settings.test.js` | 16 | 白名单校验、未知提示词键被忽略、模型归一化、默认值、`vocabFile` 必填（空串/空白被驳回、`null` 表示还没设置）、`port`/`lanAccess` 校验（数字串收、越界驳回、驳回了不动盘）、**`sync` 校验（`owner/name` 形状、分支名、密钥名要现读得到、打开同步要先填齐、partial patch 保留其余字段、分支留空回 `main`）** |
 | `test/sync-merge.test.js` | 19 | 三方合并的每一种撞法（同改/单边改/两边改不同/删改相撞）、新增与删除的落位、注释等非词条行的增删搬回画布、结果解析与词集合双重自检、CRLF 保持、`mergeLog` 的并集与排序、`diffCounts`、**真表与自己合并干净** |
-| `test/sync.test.js` | 16 | 内存版假 GitHub 上的编排全场景：空仓库首推建分支、没事只发一个请求、单边推/单边拉（拉下来留备份）、两边 disjoint 改动合成一个 commit、冲突不推且能拍板、ref 抢写与建分支抢写各自重来、分支里没词表当首推、401 与断网只报错不动本地、同步期间本机被改不丢、同步期间追加的评分不丢、`touch` 只在脏了才排且合并、首次同步先问一次与三种选择、`start` 的启动轮与兜底轮、`stop` 之后彻底安静 |
+| `test/sync.test.js` | 20 | 内存版假 GitHub 上的编排全场景：空仓库首推建分支、没事只发一个请求、单边推/单边拉（拉下来留备份）、两边 disjoint 改动合成一个 commit、冲突不推且能拍板、ref 抢写与建分支抢写各自重来、分支里没词表当首推、401 与断网只报错不动本地、同步期间本机被改不丢、同步期间追加的评分不丢、`touch` 只在脏了才排且合并、首次同步先问一次与三种选择、`start` 的启动轮与兜底轮、`stop` 之后彻底安静（含还没到点的启动那一趟）、**同步没开时兜底轮次零请求零读取**、**失败退避（假时钟：窗口内按住、窗口外恢复、手动不受管、成功归零、状态给 `nextTry`）**、**词表文件读不出来时收进 `syncLocalBroken` 而不是裸 ENOENT** |
 | `test/store.test.js` | 12 | 备份轮转只留 30 份、写入抛错原文件不变、原子写、selfCheck 报错误行号、**硬链原处写入**、**软链写到真身而不是链接名**、**`file` 传函数时每次重取目标（改了路径立刻生效）** |
 
 前端那十二个模块是纯搬迁（外加共享的 `level-card.js`），`node --test` 兜不住，验收靠浏览器逐面板走一遍（沙盒配方见下面）。

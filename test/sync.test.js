@@ -25,11 +25,11 @@ after(() => {
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function setup({ vocab = FIXTURE, log = '', enabled = true, fake = fakeGitHub({ withBranch: false }), debounceMs = 10, pollMs = 3_600_000, startupDelayMs = 3000 } = {}) {
+function setup({ vocab = FIXTURE, log = '', enabled = true, missingFile = false, fake = fakeGitHub({ withBranch: false }), debounceMs = 10, pollMs = 3_600_000, startupDelayMs = 3000, now = () => new Date() } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocab-sync-'));
   dirs.push(dir);
   const file = path.join(dir, 'Vocabulary.md');
-  fs.writeFileSync(file, vocab);
+  if (!missingFile) fs.writeFileSync(file, vocab);
   const logPath = path.join(dir, LOG_NAME);
   if (log) fs.writeFileSync(logPath, log);
   const store = createStore({ file, backupDir: path.join(dir, 'backups') });
@@ -47,6 +47,7 @@ function setup({ vocab = FIXTURE, log = '', enabled = true, fake = fakeGitHub({ 
     debounceMs,
     pollMs,
     startupDelayMs,
+    now,
   });
   return {
     dir,
@@ -297,6 +298,71 @@ test('start 先跑启动同步、之后按 pollMs 兜底，stop 之后彻底安�
   const after = fake.calls.length;
   await sleep(50);
   assert.equal(fake.calls.length, after);
+});
+
+test('stop 也取消还没到点的启动那一趟', async () => {
+  const fake = fakeGitHub({ withBranch: false });
+  const t = setup({ fake, startupDelayMs: 20, pollMs: 3_600_000 });
+  t.sync.start();
+  t.sync.stop();
+  await sleep(60);
+  assert.equal(fake.calls.length, 0, '关掉之后启动那一趟不该再发');
+});
+
+test('没开同步时兜底轮次一个请求都不发，开了之后才跑', async () => {
+  const fake = fakeGitHub({ withBranch: true, files: { [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '' } });
+  const t = setup({ fake, enabled: false, startupDelayMs: 2, pollMs: 10 });
+  t.sync.start();
+  await sleep(60);
+  assert.equal(fake.calls.length, 0);
+  t.cfg.enabled = true;
+  await sleep(60);
+  assert.ok(fake.calls.some((c) => c.p === '/git/ref/heads/main'), '开了就该兜上');
+  t.sync.stop();
+});
+
+test('失败之后自动轮次退避，手动那一趟不受管；成功一次就清零', async () => {
+  let clock = Date.parse('2026-12-01T00:00:00.000Z');
+  const fake = fakeGitHub({ withBranch: true, files: { [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '' } });
+  const t = setup({ fake, startupDelayMs: 3_600_000, pollMs: 10, now: () => new Date(clock) });
+  fake.hooks.status = { status: 401, body: { message: 'Bad credentials' } };
+
+  const first = await t.sync.run({ reason: 'manual' });
+  assert.equal(first.lastResult, 'error');
+  assert.equal(first.lastError.code, 'syncUnauthorized');
+  const s1 = t.stateFile.read();
+  assert.equal(s1.attempts, 1, '失败计数进状态文件');
+  assert.equal(Date.parse(first.nextTry) - Date.parse(first.lastError.at), 60_000, '状态里给出下一趟大概什么时候');
+
+  t.sync.start();
+  await sleep(60);
+  const gated = fake.calls.length;
+  assert.ok(gated > 0, '退避之前总归发过');
+  await sleep(80);
+  assert.equal(fake.calls.length, gated, '1 分钟窗口内兜底轮次该按住');
+
+  clock += 61_000;
+  await sleep(80);
+  assert.ok(fake.calls.length > gated, '窗口一过就恢复');
+  t.sync.stop();
+
+  // 修好密钥：手动那一趟即便还在窗口里也照发，成功一次 attempts 就归零
+  fake.hooks.status = null;
+  clock += 1_000;
+  const fixed = await t.sync.run({ reason: 'manual', first: 'remote' });
+  assert.equal(fixed.lastResult, 'ok');
+  assert.equal(t.stateFile.read().attempts, 0);
+});
+
+test('词表文件不见了，报的是同步这一族的错，不是裸 ENOENT', async () => {
+  const fake = fakeGitHub({ withBranch: true, files: { [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '' } });
+  const t = setup({ fake, missingFile: true });
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'error');
+  assert.equal(r.lastError.code, 'syncLocalBroken');
+  assert.match(r.lastError.message, /本机词表读不出来/);
+  assert.equal(r.localOk, false);
+  assert.equal(fake.calls.length, 0, '读本机就失败了，一个远端请求都不该发');
 });
 
 test('first sync with a populated remote asks before touching anything', async () => {
