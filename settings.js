@@ -7,6 +7,9 @@ export const DEFAULTS = {
   port: 5317,
   lanAccess: false,
   prompts: { entry: null, judge: null },
+  // 双端同步（D68）：远端是一个 GitHub 仓库，只放词表与复习日志两个文件。repo 形如 owner/name，
+  // keyName 指向一把有该仓库 Contents 读写权限的密钥（桌面写在 .env，手机在设置页里加）。
+  sync: { enabled: false, repo: '', branch: 'main', keyName: '' },
 };
 
 const THEMES = new Set(['auto', 'light', 'dark']);
@@ -15,6 +18,8 @@ const PROMPT_KEYS = ['entry', 'judge'];
 const PROMPT_MAX = 4000;
 // 监听端口的合法区间：设置页的数字框、启动块的读回、移动版的兜底都按这一处判。
 const PORT_RANGE = [1024, 65535];
+const REPO_SHAPE = /^[\w.-]+\/[\w.-]+$/;
+const BRANCH_SHAPE = /^[\w./-]+$/;
 
 // 把任意来源的端口值收成能用的整数：不是合法端口就回默认值（设置页交来的数字串也走这里）。
 export function resolvePort(value, fallback = DEFAULTS.port) {
@@ -127,6 +132,40 @@ function mergeSettings(current, patch, { keyNames } = {}) {
         const value = normalizePrompt(p[key], `prompts.${key}`);
         if (value !== undefined) next.prompts[key] = value;
       }
+    }
+    if ('sync' in patch) {
+      const s = patch.sync;
+      if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('sync 必须是对象');
+      const out = { ...next.sync };
+      if ('enabled' in s) {
+        if (typeof s.enabled !== 'boolean') throw new Error('sync.enabled 必须是布尔值');
+        out.enabled = s.enabled;
+      }
+      if ('repo' in s) {
+        if (typeof s.repo !== 'string') throw new Error('sync.repo 必须是字符串');
+        const v = s.repo.trim();
+        if (v && !REPO_SHAPE.test(v)) throw new Error('同步仓库要写成 owner/name 这种形式');
+        out.repo = v;
+      }
+      if ('branch' in s) {
+        if (typeof s.branch !== 'string') throw new Error('sync.branch 必须是字符串');
+        const v = s.branch.trim();
+        if (v && !BRANCH_SHAPE.test(v)) throw new Error('分支名只能是字母、数字与 . / - _');
+        out.branch = v || DEFAULTS.sync.branch;
+      }
+      if ('keyName' in s) {
+        if (typeof s.keyName !== 'string') throw new Error('sync.keyName 必须是字符串');
+        const v = s.keyName.trim();
+        if (v && names && !names.includes(v)) {
+          throw new Error(`没有名为 ${v} 的密钥（桌面版写在 .env，手机在设置页的密钥管理里加）`);
+        }
+        out.keyName = v;
+      }
+      next.sync = out;
+    }
+    // 打开同步却填了一把不存在的钥匙，跑起来只会一直失败，所以在保存时就拦住。
+    if (next.sync.enabled && (!next.sync.repo || !next.sync.keyName)) {
+      throw new Error('打开同步要先填仓库（owner/name）并选一把密钥');
     }
   } catch (e) {
     return bad(e.message);

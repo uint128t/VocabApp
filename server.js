@@ -21,6 +21,7 @@ import { createStore } from './store.js';
 import { createStateFile } from './state-file.js';
 import { openInEditor, pickWindowsFile } from './desktop-host.js';
 import { createSession } from './session.js';
+import { createSync, LOG_NAME } from './sync.js';
 import { createAi, CONTRACTS } from './ai.js';
 import { createSettings, DEFAULTS, modelEndpoints } from './settings.js';
 import { createCefr, CEFR_LEVELS } from './cefr.js';
@@ -62,6 +63,24 @@ const SESSION_STATUS = {
   badSense: 400,
   badLang: 400,
   wordNotFound: 404,
+};
+
+// 同步（D68）的错误码 → HTTP 状态，就是 sync.js 会抛的那一网：401/404/429 对上 GitHub 给的原因，
+// 合并与写盘这两类是「数据对不上」，用 422 让它和「你没填对」区分开。
+const SYNC_STATUS = {
+  syncNoRepo: 404,
+  syncUnauthorized: 401,
+  syncRateLimited: 429,
+  syncOffline: 502,
+  syncRemoteError: 502,
+  syncRace: 409,
+  syncLocalChanged: 409,
+  syncBadMerge: 422,
+  syncBadRemote: 422,
+  syncLocalBroken: 422,
+  conflictNotFound: 404,
+  badSide: 400,
+  badResolve: 422,
 };
 
 // 安卓 App 里主界面（http://127.0.0.1:端口）那个 WebView 没有 Capacitor 插件桥，写文件与系统
@@ -114,6 +133,11 @@ function sendError(res, status, code, message, details) {
 function upstreamError(e, { configStatus = AI_STATUS.aiConfig, details } = {}) {
   const status = e.code === 'aiConfig' ? configStatus : AI_STATUS[e.code] || 502;
   return httpError(status, e.code || 'aiUnknown', e.message, details);
+}
+
+// sync.js 抛的错误端上去：认得的码查 SYNC_STATUS，认不出的（读写了磁盘才爆的）按 500。
+function syncHttpError(e) {
+  return httpError(SYNC_STATUS[e.code] || 500, e.code || 'syncFailed', e.message, e.details);
 }
 
 // 只认本机回环的判定（设备迁移用，D46）：密钥值只有运行服务这台机器自己取得走，
@@ -260,7 +284,7 @@ function serveStatic(name, res) {
 // store / config / settings 由宿主建好传进来（桌面启动块与测试各自建一份），这里只负责路由。
 // internalVocabFile：部署自带的「应用内部词表」——只有移动版沙盒有这个概念（宿主把路径传进来），
 // 设置页据此提供「用回应用内词表」。桌面版是 null，那个入口不出现。
-export function createApp({ store, config, ai, settingsStore, cefr, internalVocabFile = null }) {
+export function createApp({ store, config, ai, settingsStore, cefr, internalVocabFile = null, syncInit = {} }) {
   const grades = cefr || createCefr({ dataFile: config.cefrFile });
   const sessionRunner = ai
     ? createSession({
@@ -273,6 +297,18 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
   const modelList = () => [
     ...new Set([currentSettings().model, ...currentSettings().extraModels.map((m) => m.name)].filter(Boolean)),
   ];
+
+  // 双端同步（D68）：设置里的 sync 与密钥都现读，改了不用重启服务。复习日志跟词表放同一个目录。
+  // syncInit 是给测试注入假远端与短防抖的，生产留空。
+  const syncConfig = () => currentSettings().sync || {};
+  const sync = createSync({
+    store,
+    logFile: () => path.join(path.dirname(store.target()), LOG_NAME),
+    settings: syncConfig,
+    token: (keyName) => config.readKeys()[keyName] || '',
+    stateFile: createStateFile({ file: path.join(config.stateDir, 'sync.json') }),
+    ...syncInit,
+  });
 
   const getRoutes = {
     '/api/entries': () => ({ status: 200, body: readEntries(store) }),
@@ -343,6 +379,9 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
 
     // 进程启动以来的模型用量：一次批量跑几千次调用，前端拿两次读数相减就知道这轮花了多少。
     '/api/usage': () => ({ status: 200, body: { usage: ai ? ai.usage() : { calls: 0, prompt: 0, completion: 0, reasoning: 0 } } }),
+
+    // 同步芯片读的那一份状态：开关与配置、上次同步时间/结果、错误、未解决的冲突、本机是否脏。
+    '/api/sync': () => ({ status: 200, body: sync.status() }),
 
     '/api/session': () => {
       if (!sessionRunner) throw httpError(503, 'aiUnavailable', '服务端未配置模型');
@@ -1107,6 +1146,45 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       return { status: 200, body: out };
     },
 
+    // 立即同步。失败不抛：run() 把上一次的结果与错误都收进状态里（芯片要显示它们），
+    // 所以这里照常 200，前端读 lastResult / lastError。只有参数不对才走错误码。
+    '/api/sync/run': async (req) => {
+      const body = await readJson(req);
+      const first = body.first === null ? undefined : body.first;
+      if (first !== undefined && !['remote', 'local', 'merge'].includes(first)) {
+        throw httpError(400, 'badFirst', 'first 只能是 remote、local 或 merge');
+      }
+      return { status: 200, body: await sync.run({ reason: 'manual', first }) };
+    },
+
+    // 逐词拍板一处冲突：ours 留本机那版、theirs 采用远端那版（某一边为空就是删除）。
+    // 这是四条路由里唯一「冲突已经不存在」会真实发生的一条（浮层开着的时候后台又同步过一轮），
+    // 所以 404 要单独认。
+    '/api/sync/resolve': async (req) => {
+      const body = await readJson(req);
+      const word = readWord(body);
+      if (body.side !== 'ours' && body.side !== 'theirs') throw httpError(400, 'badSide', 'side 只能是 ours 或 theirs');
+      try {
+        return { status: 200, body: await sync.resolve({ word, side: body.side }) };
+      } catch (e) {
+        throw e.status ? e : syncHttpError(e);
+      }
+    },
+
+    // 测试连接：只探仓库与密钥认不认，一个文件都不动。设置页可以把还没保存的那份填进来试。
+    '/api/sync/test': async (req) => {
+      const body = await readJson(req);
+      const over = {};
+      for (const k of ['repo', 'branch', 'keyName']) {
+        if (typeof body[k] === 'string' && body[k].trim()) over[k] = body[k].trim();
+      }
+      try {
+        return { status: 200, body: await sync.test(over) };
+      } catch (e) {
+        throw e.status ? e : syncHttpError(e);
+      }
+    },
+
     // 密钥值管理（移动版专用，D45）：桌面版的密钥在 .env 里，由用户手工维护、工具绝不写；
     // 移动版没有可编辑的 .env，密钥值放应用沙盒的 keys.json，这里只写不读——
     // 密钥值永远不会出现在任何响应里。
@@ -1130,7 +1208,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
 
   };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     let url;
     try {
       url = new URL(req.url, 'http://127.0.0.1');
@@ -1162,6 +1240,9 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
 
     try {
       const out = await table[pathname](req, url, client.signal);
+      // 改动即同步（D68）：每次 POST 完比一次本机与 base 的指纹，脏了才排防抖。判据在 sync 里，
+      // 没脏连请求都不发，所以这里对读接口和「立即同步」本身也都是白比一次。
+      if (req.method === 'POST') sync.touch();
       // raw 响应（整表导出这类要带附件头的）绕过 JSON 封装，按调用方给的头原样下发
       if (out.raw) {
         if (res.destroyed || res.writableEnded) return;
@@ -1179,6 +1260,9 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       else sendError(res, 500, 'internal', e.message);
     }
   });
+  // 交出去让调用方决定什么时候开始跑后台同步（启动一次 + 定时兜底），测试里可以不启。
+  server.sync = sync;
+  return server;
 }
 
 // 找「真正对外的那个 IPv4」：UDP connect 不发包，只是让内核挑出口网卡，拿到的就是手机要用的地址。
@@ -1261,7 +1345,10 @@ if (process.env.VOCAB_MOBILE === '1' || (process.argv[1] && pathToFileURL(proces
   const current = settings.get();
   const port = current.settings.port;
   const host = current.settings.lanAccess ? '0.0.0.0' : '127.0.0.1';
-  createApp({ store, config, ai, settingsStore: settings, internalVocabFile }).listen(port, host, () => {
+  const app = createApp({ store, config, ai, settingsStore: settings, internalVocabFile });
+  app.listen(port, host, () => {
+    // 后台同步从服务起来那刻开始：3 秒后跑一次，之后每 20 秒兜一次外部编辑（Obsidian 手改）。
+    app.sync.start();
     console.log(`VocabApp 已就绪：http://127.0.0.1:${port}`);
     if (current.settings.lanAccess) {
       const ips = Object.values(os.networkInterfaces())

@@ -8,6 +8,8 @@ import { createApp, isLoopbackRequest } from '../server.js';
 import { createStore } from '../store.js';
 import { createStateFile } from '../state-file.js';
 import { createSettings } from '../settings.js';
+import { LOG_NAME, VOCAB_NAME } from '../sync.js';
+import { fakeGitHub } from './fake-github.js';
 import { parseEnv, loadConfig, readKeysFile } from '../config.js';
 
 const FIXTURE =
@@ -47,7 +49,7 @@ const fakeCefr = ({ outside = [], levels = {} } = {}) => ({
   }),
 });
 
-async function start(content = FIXTURE, { ai, cefr, env: envOverrides = {}, internal = null } = {}) {
+async function start(content = FIXTURE, { ai, cefr, env: envOverrides = {}, internal = null, syncInit = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocab-server-'));
   dirs.push(dir);
   const file = path.join(dir, 'Vocabulary.md');
@@ -76,7 +78,7 @@ async function start(content = FIXTURE, { ai, cefr, env: envOverrides = {}, inte
   const store = createStore({ file: () => settings.get().settings.vocabFile, backupDir: path.join(dir, 'backups') });
   // 应用内部词表（移动版沙盒那份）由宿主传进来；桌面部署没有它，测试按需给一个沙盒副本
   const internalFile = internal ? path.join(dir, internal) : null;
-  const server = createApp({ store, ai, cefr: cefr || fakeCefr(), config, settingsStore: settings, internalVocabFile: internalFile });
+  const server = createApp({ store, ai, cefr: cefr || fakeCefr(), config, settingsStore: settings, internalVocabFile: internalFile, syncInit });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   servers.push(server);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -90,6 +92,7 @@ async function start(content = FIXTURE, { ai, cefr, env: envOverrides = {}, inte
     settingsFile: config.settingsFile,
     keysFile,
     stateFile: path.join(dir, 'state', 'session.json'),
+    syncStateFile: path.join(dir, 'state', 'sync.json'),
     internalFile,
   };
 }
@@ -1760,4 +1763,91 @@ test('use-file：切到同一个文件是幂等的', async () => {
   assert.equal(res.body.copied, false);
   assert.equal(settings.get().settings.vocabFile, file);
   assert.equal(res.body.stats.total, 2);
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 同步的接线面（D68）：合并与传输在 test/sync.test.js 里跑透，这几条只验路由、状态文件与
+// 「写盘之后防抖自动跟上」这条触发链。
+test('同步路由：关着一个请求都不发、开起来首推、写盘后防抖跟上', async () => {
+  const fake = fakeGitHub({ withBranch: false });
+  const { base, settings, syncStateFile } = await start(FIXTURE, {
+    syncInit: { fetchImpl: fake.fetchImpl, debounceMs: 10, pollMs: 3_600_000 },
+  });
+
+  const off = await (await fetch(`${base}/api/sync`)).json();
+  assert.deepEqual(
+    { enabled: off.enabled, repo: off.repo, keyName: off.keyName, hasToken: off.hasToken, dirty: off.dirty, conflicts: off.conflicts },
+    // 一个 base 都没有，本机这份相对「上次同步的远端」自然全脏
+    { enabled: false, repo: null, keyName: null, hasToken: false, dirty: true, conflicts: [] },
+  );
+  const r0 = await post(base, '/api/sync/run', {});
+  assert.equal(r0.status, 200);
+  assert.equal(r0.body.reason, 'disabled');
+  assert.equal(fake.calls.length, 0);
+
+  const on = settings.patch({ sync: { enabled: true, repo: 'me/vocab-data', branch: 'main', keyName: 'TEST' } });
+  assert.equal(on.error, null);
+
+  const r1 = await post(base, '/api/sync/run', {});
+  assert.equal(r1.body.lastResult, 'ok');
+  assert.equal(r1.body.running, false, '手动那一轮的响应里 running 要落回 false，芯片才不会停在「同步中」');
+  assert.equal(fake.files()[VOCAB_NAME], FIXTURE);
+  assert.equal(fake.files()[LOG_NAME], '');
+  assert.equal(JSON.parse(fs.readFileSync(syncStateFile, 'utf8')).head, fake.branch);
+  assert.deepEqual((await post(base, '/api/sync/test', {})).body, { ok: true, repo: 'me/vocab-data', branch: 'main' });
+
+  const sc = await post(base, '/api/set-checked', { word: 'ballpoint', checked: true });
+  assert.equal(sc.status, 200);
+  await sleep(80);
+  assert.ok(fake.files()[VOCAB_NAME].includes('- [x] #B1 - a pen with a metal ball tip'), '防抖到点就把这一勾推上去');
+  assert.equal((await (await fetch(`${base}/api/sync`)).json()).dirty, false);
+
+  const badFirst = await post(base, '/api/sync/run', { first: 'sideways' });
+  assert.equal(badFirst.status, 400);
+  assert.equal(badFirst.body.error.code, 'badFirst');
+  assert.equal((await post(base, '/api/sync/resolve', { word: 'absorb', side: 'mine' })).body.error.code, 'badSide');
+  assert.equal((await post(base, '/api/sync/resolve', { word: 'absorb', side: 'ours' })).body.error.code, 'conflictNotFound');
+});
+
+test('同步路由：首次问一次、逐词比对合并不丢词、冲突露出来再拍板', async () => {
+  const withCover = `${FIXTURE}\n### C\n\n- cover\n  - [ ] #B2 - include - The book covers love.\n`;
+  const fake = fakeGitHub({ files: { [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '' } });
+  const { base, file } = await start(FIXTURE, { syncInit: { fetchImpl: fake.fetchImpl, debounceMs: 3_600_000, pollMs: 3_600_000 } });
+  const settingsOn = await post(base, '/api/settings', {
+    sync: { enabled: true, repo: 'me/vocab-data', branch: 'main', keyName: 'TEST' },
+  });
+  assert.equal(settingsOn.status, 200);
+  assert.equal(settingsOn.body.settings.sync.enabled, true);
+
+  // 本机没有 base、远端已有词表 → 先问一次，两边都不动
+  const asked = await post(base, '/api/sync/run', {});
+  assert.equal(asked.body.lastResult, 'firstChoice');
+  assert.equal(fs.readFileSync(file, 'utf8'), FIXTURE);
+  assert.equal(fake.files()[VOCAB_NAME], FIXTURE);
+
+  // 逐词比对（没有共同祖先就按「各自加了什么」算）：本机新加的 cover 与远端那两个词合到一份再推
+  fs.writeFileSync(file, withCover);
+  const merged = await post(base, '/api/sync/run', { first: 'merge' });
+  assert.equal(merged.body.lastResult, 'ok');
+  assert.equal(merged.body.conflicts.length, 0);
+  const mergedText = fs.readFileSync(file, 'utf8');
+  assert.ok(mergedText.includes('- cover') && mergedText.includes('- absorb') && mergedText.includes('- ballpoint'));
+  assert.equal(fake.files()[VOCAB_NAME], mergedText);
+
+  // 同一个词两边写得不一样 → 进冲突清单、不推；拍板采用远端之后才推
+  fs.writeFileSync(file, mergedText.replace('#B1 - take in', '#B1 - digest'));
+  fake.put({ [VOCAB_NAME]: mergedText.replace('#B1 - take in', '#B1 - swallow'), [LOG_NAME]: '' });
+  const headBefore = fake.branch;
+  const conflict = await post(base, '/api/sync/run', {});
+  assert.equal(conflict.body.lastResult, 'conflicts');
+  assert.deepEqual(conflict.body.conflicts.map((c) => c.word), ['absorb']);
+  assert.equal((await post(base, '/api/sync/run', {})).body.lastResult, 'conflicts');
+  assert.equal(fake.branch, headBefore, '有冲突就不推');
+
+  const resolved = await post(base, '/api/sync/resolve', { word: 'absorb', side: 'theirs' });
+  assert.equal(resolved.body.conflicts.length, 0);
+  const after = fs.readFileSync(file, 'utf8');
+  assert.ok(after.includes('#B1 - swallow') && !after.includes('#B1 - digest'));
+  assert.equal(fake.files()[VOCAB_NAME], after);
 });

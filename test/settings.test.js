@@ -36,7 +36,41 @@ test('defaults apply when there is no settings file', () => {
     port: 5317,
     lanAccess: false,
     prompts: { entry: null, judge: null },
+    sync: { enabled: false, repo: '', branch: 'main', keyName: '' },
   });
+});
+
+test('sync 配置：owner/name 与密钥名校验、开同步要先填齐、partial patch 保留其余字段', () => {
+  const { file, settings } = setup({ keyNames: ['GITHUB'] });
+  assert.deepEqual(settings.get().settings.sync, { enabled: false, repo: '', branch: 'main', keyName: '' });
+
+  // 光打开开关、仓库或密钥没落齐 → 保存时就拦住（跑起来只会一直失败）
+  assert.equal(settings.patch({ sync: { enabled: true } }).error.code, 'badSettings');
+  assert.ok(!fs.existsSync(file), '被驳回就不落盘');
+  assert.equal(settings.patch({ sync: { repo: 'me/vocab-data', keyName: 'GITHUB' } }).error, null);
+  assert.deepEqual(settings.get().settings.sync, { enabled: false, repo: 'me/vocab-data', branch: 'main', keyName: 'GITHUB' });
+  assert.equal(settings.patch({ sync: { enabled: true } }).error, null, '仓库与密钥齐了才允许打开');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).sync.enabled, true);
+
+  for (const patch of [
+    { sync: { repo: 'me' } },
+    { sync: { repo: 'me/x/y' } },
+    { sync: { repo: 'https://github.com/me/x' } },
+    { sync: { repo: 42 } },
+    { sync: { repo: 'me/x', keyName: 'NOPE' } },
+    { sync: { branch: 'bad branch' } },
+    { sync: { enabled: 'yes' } },
+    { sync: [] },
+  ]) {
+    assert.equal(settings.patch(patch).error.code, 'badSettings', JSON.stringify(patch));
+  }
+
+  // 分支留空回默认；带斜杠的分支名收；关掉同步可以清空仓库
+  assert.equal(settings.patch({ sync: { branch: '  ' } }).settings.sync.branch, 'main');
+  assert.equal(settings.patch({ sync: { branch: 'feat/vocab' } }).settings.sync.branch, 'feat/vocab');
+  const off = settings.patch({ sync: { enabled: false, repo: '', keyName: '' } });
+  assert.equal(off.error, null);
+  assert.deepEqual(off.settings.sync, { enabled: false, repo: '', branch: 'feat/vocab', keyName: '' });
 });
 
 test('port and lanAccess validate: 数字串收、越界与非整数驳回、驳回了不动盘', () => {
