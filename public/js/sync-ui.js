@@ -246,8 +246,10 @@ document.addEventListener('keydown', (ev) => {
 });
 
 // 切后台那一刻把自己这份推出去：手机随时可能被系统杀掉，排在防抖里的那次就没了。
+// 这里不看 status.dirty——它是最多 15 秒前刷的，刚勾完词就切走时恰恰是脏的，
+// 判错了就把这次推送省掉。没脏也就多花一个读 ref 的请求。
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && status?.enabled && status.dirty) {
+  if (document.visibilityState === 'hidden' && status?.enabled) {
     fetch('/api/sync/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
   }
 });
