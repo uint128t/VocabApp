@@ -19,6 +19,15 @@ const absorbChecked = FIXTURE.replace('  - [ ] #B1 - take in', '  - [x] #B1 - ta
 const absorbEdited = FIXTURE.replace('#B1 - take in - Plants absorb water.', '#B2 - soak up - The cloth absorbed the spill.');
 const absorbEditedDifferently = FIXTURE.replace('#B1 - take in - Plants absorb water.', '#B1 - take in - The paper absorbed the ink.');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 机器忙的时候一轮要跑几十毫秒，写死 sleep 会把时序写进断言里；等到条件出现为止
+const until = async (fn, ms = 2000) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (fn()) return true;
+    await sleep(10);
+  }
+  return false;
+};
 
 const dirs = [];
 after(() => {
@@ -291,9 +300,8 @@ test('start 先跑启动同步、之后按 pollMs 兜底，stop 之后彻底安�
   const t = setup({ fake, startupDelayMs: 5, pollMs: 15 });
   assert.equal(fake.calls.length, 0);
   t.sync.start();
-  await sleep(40);
-  assert.ok(fake.calls.some((c) => c.m === 'POST' && c.p === '/git/refs'), '启动那一趟把分支建了');
-  assert.ok(fake.calls.filter((c) => c.p === '/git/ref/heads/main').length >= 2, '兜底轮次接着来');
+  assert.ok(await until(() => fake.calls.some((c) => c.m === 'POST' && c.p === '/git/refs')), '启动那一趟把分支建了');
+  assert.ok(await until(() => fake.calls.filter((c) => c.p === '/git/ref/heads/main').length >= 2), '兜底轮次接着来');
   t.sync.stop();
   const after = fake.calls.length;
   await sleep(50);
@@ -316,8 +324,7 @@ test('没开同步时兜底轮次一个请求都不发，开了之后才跑', as
   await sleep(60);
   assert.equal(fake.calls.length, 0);
   t.cfg.enabled = true;
-  await sleep(60);
-  assert.ok(fake.calls.some((c) => c.p === '/git/ref/heads/main'), '开了就该兜上');
+  assert.ok(await until(() => fake.calls.some((c) => c.p === '/git/ref/heads/main')), '开了就该兜上');
   t.sync.stop();
 });
 
@@ -342,8 +349,7 @@ test('失败之后自动轮次退避，手动那一趟不受管；成功一次�
   assert.equal(fake.calls.length, gated, '1 分钟窗口内兜底轮次该按住');
 
   clock += 61_000;
-  await sleep(80);
-  assert.ok(fake.calls.length > gated, '窗口一过就恢复');
+  assert.ok(await until(() => fake.calls.length > gated), '窗口一过就恢复');
   t.sync.stop();
 
   // 修好密钥：手动那一趟即便还在窗口里也照发，成功一次 attempts 就归零
