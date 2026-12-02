@@ -131,6 +131,12 @@ test('到期段：评过的按 dueAt 还，进过队列却没评上的漏网义�
   assert.equal(body.due.find((d) => d.word === 'crumble').missed, true);
   assert.equal(body.due.find((d) => d.word === 'ballpoint').missed, false);
   assert.ok(!due.includes('crumble#0'), '已勾的义项不再打扰');
+  assert.deepEqual(
+    body.newWords.map((w) => w.word),
+    ['diligence'],
+    '评过的词不再当生词推一遍——否则天天见到同一批，评分永远只反映第一次见面',
+  );
+  assert.equal(body.pool, 1);
 });
 
 test('自评合法就追加一行日志，回下一张该见的卡；非法值各归各的码', async () => {

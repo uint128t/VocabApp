@@ -1898,3 +1898,181 @@ html.nav-compact .overview {
     padding-inline: 7px;
   }
 }
+
+/* ---- 今日面板（D70）：工作日再认一张卡，周末产出一屏行 ---- */
+.today-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 20px;
+}
+
+.today-head .count {
+  font-size: 12.5px;
+}
+
+.today-senses {
+  display: grid;
+  gap: 8px;
+}
+
+.today-sense {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.today-def {
+  font-size: 15px;
+}
+
+.today-example {
+  color: var(--fg-muted);
+  font-size: 13.5px;
+}
+
+.today-chinese {
+  color: var(--accent);
+  font-size: 13.5px;
+}
+
+.today-held {
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+}
+
+/* 清单上方那一行小标题（可标记掌握、写作清单都用它） */
+.job-line {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.btn.tiny {
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+}
+
+/* 四键一排：窄屏允许换行，但绝不撑出横向滚动；颜色只上在字与描边上。 */
+.today-grades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.today-grades .grade {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  min-width: 72px;
+}
+
+.grade-1 {
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+.grade-4 {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.today-chips {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+
+.today-chips b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.writing-rows {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.writing-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.writing-row .today-head {
+  font-size: 17px;
+}
+
+.writing-cue {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+}
+
+.writing-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.writing-input:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
+.writing-verdict {
+  margin: 0;
+  font-size: 13px;
+}
+
+.writing-verdict.good {
+  color: var(--accent);
+}
+
+.writing-verdict.bad {
+  color: var(--danger);
+}
+
+.writing-checklist {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.today-copy-fallback {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}

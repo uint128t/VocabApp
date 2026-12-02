@@ -25,8 +25,7 @@
         <nav class="nav">
           <button class="nav-item active" type="button" data-panel="add"><span>加词</span><small>AI 出义项草稿</small></button>
           <button class="nav-item" type="button" data-panel="vocab"><span>词表</span><small>全表与掌握状态</small></button>
-          <button class="nav-item" type="button" data-panel="learn"><span>学习</span><small>先看一遍生词再测</small></button>
-          <button class="nav-item" type="button" data-panel="review"><span>复习</span><small>抽一批熟词复查</small></button>
+          <button class="nav-item" type="button" data-panel="today"><span>今日</span><small>工作日背词 · 周末练产出</small></button>
           <button class="nav-item" type="button" data-panel="settings"><span>设置</span><small>模型 · 提示词 · 主题</small></button>
         </nav>
 
@@ -91,50 +90,19 @@
             <ul id="list" class="list"></ul>
           </section>
 
-          <section id="panel-learn" class="panel">
+          <section id="panel-today" class="panel">
             <div class="toolbar">
-              <label class="inline-field">反馈语言
-                <select id="learnLang"></select>
-              </label>
-              <label class="inline-field count-field">抽词
-                <input id="learnCount" type="range" min="1" max="50" step="1" value="10" />
-                <input id="learnCountNum" class="count-num" type="number" min="1" step="1" value="10" />
-              </label>
-              <span id="learnProgress" class="count"></span>
+              <span id="todayDay" class="count"></span>
+              <span id="todayProgress" class="count"></span>
               <span class="spacer"></span>
-              <button id="learnStart" class="btn primary" type="button">开始学习</button>
-              <button id="learnPause" class="btn" type="button" hidden>暂停</button>
-              <button id="learnResume" class="btn primary" type="button" hidden>继续本轮</button>
-              <button id="learnRestart" class="btn ghost" type="button" hidden>放弃并重开</button>
-              <button id="learnAbort" class="btn ghost" type="button" hidden>放弃本轮</button>
+              <button id="todayReload" class="btn ghost" type="button">刷新</button>
             </div>
-            <p class="hint">先逐个把义项与例句看一遍，看完闭卷测这一轮。抽的是还有义项没掌握的词，数量由上面的滑块定。</p>
-            <div id="learnCard" class="quiz-card" hidden></div>
-            <div id="learnFeedback" class="job-result" hidden></div>
-            <div id="learnResult" class="job-result" hidden></div>
-          </section>
-
-          <section id="panel-review" class="panel">
-            <div class="toolbar">
-              <label class="inline-field">反馈语言
-                <select id="reviewLang"></select>
-              </label>
-              <label class="inline-field count-field">抽词
-                <input id="reviewCount" type="range" min="1" max="50" step="1" value="30" />
-                <input id="reviewCountNum" class="count-num" type="number" min="1" step="1" value="30" />
-              </label>
-              <span id="reviewProgress" class="count"></span>
-              <span class="spacer"></span>
-              <button id="reviewStart" class="btn primary" type="button">开始复习</button>
-              <button id="reviewPause" class="btn" type="button" hidden>暂停</button>
-              <button id="reviewResume" class="btn primary" type="button" hidden>继续本轮</button>
-              <button id="reviewRestart" class="btn ghost" type="button" hidden>放弃并重开</button>
-              <button id="reviewAbort" class="btn ghost" type="button" hidden>放弃本轮</button>
-            </div>
-            <p class="hint">从「掌握过一些」的词里抽一批（部分掌握 + 完全掌握，数量看上面的滑块）直接闭卷测，没通过的义项进结算清单等你取消勾选。</p>
-            <div id="reviewCard" class="quiz-card" hidden></div>
-            <div id="reviewFeedback" class="job-result" hidden></div>
-            <div id="reviewResult" class="job-result" hidden></div>
+            <p class="hint" id="todayHint"></p>
+            <div id="todayFeedback" class="job-result" hidden></div>
+            <div id="todayCard" class="quiz-card" hidden></div>
+            <div id="todayDone" class="job-result" hidden></div>
+            <div id="todayPromote" class="job-result" hidden></div>
+            <div id="todayWriting" class="job-result" hidden></div>
           </section>
 
           <section id="panel-settings" class="panel">
@@ -277,12 +245,19 @@
                   <button type="button" class="btn ghost reset-prompt" data-prompt="entry">恢复默认</button>
                   <code class="contract" id="contractEntry"></code>
                 </div>
-                <label class="stack">判定（词表的「考这个词」与学习 / 复习共用）
+                <label class="stack">判定（词表的「考这个词」用，只看认不认识）
                   <textarea id="promptJudge" rows="4"></textarea>
                 </label>
                 <div class="row">
                   <button type="button" class="btn ghost reset-prompt" data-prompt="judge">恢复默认</button>
                   <code class="contract" id="contractJudge"></code>
+                </div>
+                <label class="stack">产出判定（周末那一段用，抓搭配与词性）
+                  <textarea id="promptProduce" rows="4"></textarea>
+                </label>
+                <div class="row">
+                  <button type="button" class="btn ghost reset-prompt" data-prompt="produce">恢复默认</button>
+                  <code class="contract" id="contractProduce"></code>
                 </div>
                 <p class="hint">清空文本域就是恢复默认。契约行（JSON 结构、字段名、枚举）永远追加在最后。生成例句与定档两路的提示词写死在服务端，这里改不到。</p>
               </fieldset>

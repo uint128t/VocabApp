@@ -20,7 +20,6 @@ import {
 import { createStore } from './store.js';
 import { createStateFile } from './state-file.js';
 import { openInEditor, pickWindowsFile } from './desktop-host.js';
-import { createSession } from './session.js';
 import { createSync, LOG_NAME, WRITING_NAME } from './sync.js';
 import { parseLog, replay, dueCards, newPicks, promotions } from './srs.js';
 import {
@@ -54,25 +53,6 @@ const AI_STATUS = { aiConfig: 503, aiHttp: 502, aiNetwork: 502, aiEmpty: 502, ai
 const PLAN_STATUS = {
   wordExists: 409,
   parseErrors: 409,
-  wordNotFound: 404,
-};
-const SESSION_STATUS = {
-  sessionNotRunning: 409,
-  sessionRunning: 409,
-  sessionOutOfOrder: 409,
-  sessionQueueFinished: 409,
-  sessionSettled: 409,
-  nothingResolved: 409,
-  sessionPaused: 409,
-  sessionNotPaused: 409,
-  sensesPending: 409,
-  senseResolved: 409,
-  emptyScope: 400,
-  badMode: 400,
-  badCount: 400,
-  badAnswers: 400,
-  badSense: 400,
-  badLang: 400,
   wordNotFound: 404,
 };
 
@@ -297,13 +277,6 @@ function serveStatic(name, res) {
 // 设置页据此提供「用回应用内词表」。桌面版是 null，那个入口不出现。
 export function createApp({ store, config, ai, settingsStore, cefr, internalVocabFile = null, syncInit = {}, clock = () => Date.now() }) {
   const grades = cefr || createCefr({ dataFile: config.cefrFile });
-  const sessionRunner = ai
-    ? createSession({
-        store,
-        ai,
-        stateFile: createStateFile({ file: path.join(config.stateDir, 'session.json') }),
-      })
-    : null;
   const currentSettings = () => settingsStore.get().settings;
   const modelList = () => [
     ...new Set([currentSettings().model, ...currentSettings().extraModels.map((m) => m.name)].filter(Boolean)),
@@ -375,7 +348,10 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     const isChecked = (w, s) => Boolean(byWord(parsed, w)?.senses[s]?.checked);
     const day = dayKind(now);
     const date = todayStr(now);
-    const uncheckedWords = entries.filter((e) => e.senses.some((s) => !s.checked));
+    // 新词池 = 还有义项没勾上、而且一条都没评过的词。评过的词已经在这台设备的复习账上了，
+    // 它没评上的那些义项走「漏网」进到期段，不该再被当生词推一遍（否则天天见到同一批）。
+    const seenWord = (e) => senseViews(e).some((v) => rated.has(key(e.word, v.sense)));
+    const uncheckedWords = entries.filter((e) => e.senses.some((s) => !s.checked) && !seenWord(e));
 
     const newWords =
       day === 'weekday'
@@ -531,33 +507,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     // 同步芯片读的那一份状态：开关与配置、上次同步时间/结果、错误、未解决的冲突、本机是否脏。
     '/api/sync': () => ({ status: 200, body: sync.status() }),
 
-    '/api/session': () => {
-      if (!sessionRunner) throw httpError(503, 'aiUnavailable', '服务端未配置模型');
-      const state = sessionRunner.status();
-      return {
-        status: 200,
-        body: {
-          state,
-          current: sessionRunner.current(),
-          study: sessionRunner.study(),
-          preview: state ? sessionRunner.preview() : null,
-        },
-      };
-    },
-
   };
-
-  async function sessionCall(req, fn) {
-    if (!sessionRunner) throw httpError(503, 'aiUnavailable', '服务端未配置模型');
-    const body = await readJson(req);
-    try {
-      return { status: 200, body: await fn(body) };
-    } catch (e) {
-      if (SESSION_STATUS[e.code]) throw httpError(SESSION_STATUS[e.code], e.code, e.message);
-      if (AI_STATUS[e.code]) throw httpError(AI_STATUS[e.code], e.code, e.message);
-      throw httpError(500, 'sessionInternal', e.message);
-    }
-  }
 
   // 一票怎么算：只认 CEFR 六档（网络失败、坏 JSON、模型报了别的档位都算空票），
   // 六档折 0–5 取平均再四舍五入回档，`.5` 向上（偏向更难的那一档）。
@@ -982,38 +932,6 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       if (!items.length) throw httpError(400, 'badItems', 'items 必须是非空数组');
       return commitEntries(store, items);
     },
-
-    '/api/session/start': (req) =>
-      sessionCall(req, async (body) => {
-        const state = await sessionRunner.start(body);
-        return { state, current: sessionRunner.current(), study: sessionRunner.study() };
-      }),
-
-    '/api/session/study/next': (req) => sessionCall(req, () => sessionRunner.nextStudy()),
-
-    '/api/session/answer': (req) => sessionCall(req, (body) => sessionRunner.answer(body)),
-
-    '/api/session/next': (req) => sessionCall(req, () => sessionRunner.advance()),
-
-    '/api/session/skip': (req) => sessionCall(req, (body) => sessionRunner.skip(body.word, body.sense)),
-
-    '/api/session/reveal': (req) => sessionCall(req, (body) => sessionRunner.reveal(body.word)),
-
-    '/api/session/lang': (req) => sessionCall(req, (body) => sessionRunner.setLang(body.lang)),
-
-    '/api/session/pause': (req) => sessionCall(req, () => sessionRunner.pause()),
-
-    '/api/session/resume': (req) =>
-      sessionCall(req, async () => {
-        const res = await sessionRunner.resume();
-        return { ...res, state: sessionRunner.status(), current: sessionRunner.current(), study: sessionRunner.study() };
-      }),
-
-    '/api/session/preview': (req) => sessionCall(req, () => sessionRunner.preview()),
-
-    '/api/session/commit': (req) => sessionCall(req, () => sessionRunner.commit()),
-
-    '/api/session/abort': (req) => sessionCall(req, () => sessionRunner.abort()),
 
     // 四键自评：往日志追加一行，然后回下一张该见的卡——按下去就得立刻见到东西（D33 的教训）。
     '/api/srs/rate': async (req) => {

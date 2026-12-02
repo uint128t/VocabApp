@@ -203,8 +203,10 @@ async function loadSettings() {
     fillSelect($('#syncKey'), keyNames, settings.sync.keyName || keyNames[0]);
     $('#promptEntry').value = settings.prompts.entry || '';
     $('#promptJudge').value = settings.prompts.judge || '';
+    $('#promptProduce').value = settings.prompts.produce || '';
     $('#contractEntry').textContent = body.contracts.entry;
     $('#contractJudge').textContent = body.contracts.judge;
+    $('#contractProduce').textContent = body.contracts.produce;
     applyTheme(settings.theme);
     syncSettingDefaults();
     renderModelChips();
@@ -227,6 +229,7 @@ function settingsFromForm() {
     prompts: {
       entry: $('#promptEntry').value.trim() || null,
       judge: $('#promptJudge').value.trim() || null,
+      produce: $('#promptProduce').value.trim() || null,
     },
     sync: {
       enabled: $('#syncOn').checked,
@@ -475,7 +478,7 @@ $('#saveSettings').addEventListener('click', () => {
 });
 $('#resetSettings').addEventListener('click', () =>
   saveSettings(
-    { model: null, extraModels: [], lang: 'zh', theme: 'auto', port: 5317, lanAccess: false, prompts: { entry: null, judge: null } },
+    { model: null, extraModels: [], lang: 'zh', theme: 'auto', port: 5317, lanAccess: false, prompts: { entry: null, judge: null, produce: null } },
     '已恢复全部默认',
   ).then(loadSettings),
 );
@@ -575,7 +578,7 @@ $('#syncTest').addEventListener('click', async () => {
 
 for (const btn of document.querySelectorAll('.reset-prompt')) {
   btn.addEventListener('click', () => {
-    const area = { entry: '#promptEntry', judge: '#promptJudge' }[btn.dataset.prompt];
+    const area = { entry: '#promptEntry', judge: '#promptJudge', produce: '#promptProduce' }[btn.dataset.prompt];
     $(area).value = '';
     setSaveState('清空即恢复默认，记得保存');
   });
