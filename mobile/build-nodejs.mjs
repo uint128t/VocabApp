@@ -15,6 +15,7 @@ const COPY_FILES = [
   'state-file.js',
   'desktop-host.js',
   'srs.js',
+  'today.js',
   'writing.js',
   'sync.js',
   'ai.js',

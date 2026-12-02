@@ -256,7 +256,7 @@
 server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入队列（末尾是 CLI 启动块）
    ├── vocab.js     纯字符串层：parse / serialize / sortKey / wordProblem / plan* / applyEdits
    ├── store.js     词表文件层：读 / 备份 / 原子写 / 软硬链处理 / 串行队列 / 启动自检
-   ├── state-file.js 状态文件层：createStateFile（原子 JSON 写，设置与轮次进度都用它）
+   ├── state-file.js 状态文件层：createStateFile（原子 JSON 写，设置与同步状态都用它）
    ├── desktop-host.js 桌面外壳：记事本打开配置文件 · Windows 原生文件选取框（只有 Windows 分支）
    ├── config.js    .env 解析（密钥、备份/设置/状态/CEFR 路径；词表路径与端口都不归它管）
    ├── settings.js  运行期偏好：DEFAULTS / createSettings（白名单校验；端口与局域网访问也在这里，D44）
@@ -264,20 +264,21 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
    ├── cefr.js      CEFR 查表：createCefr → lookup / trace / describe（内部：createIndex / parseQuery / familyCandidates / sourceLabel）
    ├── srs.js       复习调度的纯核心：日志解析与回放 · 四档间隔 · 到期判定 · 每日新词确定性抽取 · 可标记掌握（D70）
    ├── writing.js   产出清单层：`Vocabulary.writing.md` 的 parse / serialize / planSetLevel / planSetNote（同样外科手术式改段落，批注行不碰）
-   ├── sync.js      双端同步：三方合并（mergeVocab / mergeLog）· GitHub git data 传输 · 编排与状态（D68）
+   ├── today.js     今日那本账：词表 + 日志 + 产出清单现算三段（工作日）或产出段（周末），界面与每日提醒共用一份
+   ├── sync.js      双端同步：三方合并（mergeVocab / mergeLog / mergeWriting）· GitHub git data 传输 · 编排与状态（D68、D70）
    └── dirname.js   `import.meta.dirname` 垫片（内嵌内核是 Node 18）
         │
         ▼
    Vocabulary.md + Vocabulary.srs.log + Vocabulary.writing.md + .state/sync.json + settings.json + data/cefr.json → OpenAI 兼容 /chat/completions、GitHub git data API
 ```
 
-依赖是单向的：`server → {ai, srs, writing, cefr, settings, sync} → {vocab, store}`。`srs.js` 与 `writing.js` 都不碰文件也不碰网络：前者只把日志回放成调度，后者只做那份 markdown 的解析与逐段写入计划，读写盘一律归 `server.js`——两层的输出在任何设备上都得算出同一个结果，这是它们能被纯函数单测整份覆盖的前提。`vocab.js` 不 import 任何模块、不读文件、不碰网络，这是它能被纯字符串单测覆盖的前提，改动它必须只靠单测验证。`config.js` 只解析环境与路径，不碰业务；`store.js` 管「怎么安全地读写那一个文件」，只在启动自检时读一次内容；`state-file.js` 与 `desktop-host.js` 都只有 `server.js` 一个调用方——前者抽走 JSON 落盘，后者抽走「只有桌面才有」的两件事，移动版拷代码时带上它们即可，运行期不会被走到。`sync.js` 是这一棵树里唯一碰网络的另一条出口（GitHub 的 git data API），它只用 `vocab.js` 的 plan 函数与 `store.js` 的队列，合并那三段是纯函数、能被假远端整份喂出来。
+依赖是单向的：`server → {ai, today, srs, writing, cefr, settings, sync} → {vocab, store}`。`srs.js` 与 `writing.js` 都不碰文件也不碰网络：前者只把日志回放成调度，后者只做那份 markdown 的解析与逐段写入计划，读写盘一律归 `server.js`——两层的输出在任何设备上都得算出同一个结果，这是它们能被纯函数单测整份覆盖的前提。`vocab.js` 不 import 任何模块、不读文件、不碰网络，这是它能被纯字符串单测覆盖的前提，改动它必须只靠单测验证。`config.js` 只解析环境与路径，不碰业务；`store.js` 管「怎么安全地读写那一个文件」，只在启动自检时读一次内容；`state-file.js` 与 `desktop-host.js` 都只有 `server.js` 一个调用方——前者抽走 JSON 落盘，后者抽走「只有桌面才有」的两件事，移动版拷代码时带上它们即可，运行期不会被走到。`sync.js` 是这一棵树里唯一碰网络的另一条出口（GitHub 的 git data API），它只用 `vocab.js` 的 plan 函数与 `store.js` 的队列，合并那三段是纯函数、能被假远端整份喂出来。
 
 前端没有环，但不是一条直线：`app.js` 装配四个面板模块，面板之间还有几条回头边——`add-words` 与 `today-panel` 写盘后都要调 `vocab-list` 的 `loadEntries()` 刷新列表，加词完成后定位那个词走同模块的 `locateWord()`。反过来 `settings-panel` 不 import 任何面板模块：需要面板配合的两件事（改了词表路径重读列表、保存设置后让今日面板重新对一遍账）由 `app.js` 用回调接进去；它只碰两个非面板模块——`migrate.js`（设备迁移那块归它初始化）与 `sync-ui.js`（保存完设置顺手把顶栏芯片对一遍，不用等下一轮轮询）。面板模块各自认领自己的 DOM（`addEventListener` 写在模块里，`app.js` 只负责 import 与启动），数据刷新统一走 `vocab-list.js` 的 `loadEntries()`，跨面板的共享状态只有 `core.js` 的 `state`（当前词表）与 `prefs`（反馈语言这类现读现用的偏好，设置面板落盘时顺手写它）。词表的 `selected` 与 `selectionMode` 是 `vocab-list.js` 私有的，别的面板改掌握状态一律回头调 `loadEntries()`，不直接碰它。档位常量 `CEFR`、下拉与状态文案 `LABELS`、面板标题 `PANEL_TITLE` 都只有 `core.js` 一份，前端任何地方都从这里取。批量那三块（重构 / 复判 / 批量标记）在 `batch-panels.js`：vocab-list 通过 `initBatchPanels` 把 `selected` / `syncSelection` / `loadEntries` 交进去，批量锁归 batch-panels 所有，vocab-list 只经 `locksState()` 读。
 
-数据侧另有非运行期资产：`tools/build-cefr-data.mjs` 把 `data/sources/` 的原始清单编译成 `data/cefr.json`（随代码提交，便于复现）；`tools/vocab-edits/` 是批量改词的工作台（导出 → AI 审查 → 机器校验 → 终审 → `planSetEntry` 写盘的完整方法论与脚本，`check.mjs` 单跑机械合规三类（释义撞表内词头那一类按 D65 的 ≤B1 口径判），见其 README，D56、D63、D65）；`tools/lint-imports.mjs` 扫未用导入；`tools/cdp-eval.mjs` 是模拟器 WebView 的调试口执行器；`backups/` 存历史快照。
+数据侧另有非运行期资产：`tools/build-cefr-data.mjs` 把 `data/sources/` 的原始清单编译成 `data/cefr.json`（随代码提交，便于复现）；`tools/vocab-edits/` 是批量改词的工作台（导出 → AI 审查 → 机器校验 → 终审 → `planSetEntry` 写盘的完整方法论与脚本，`check.mjs` 单跑机械合规三类（释义撞表内词头那一类按 D65 的 ≤B1 口径判），见其 README，D56、D63、D65）；`tools/lint-imports.mjs` 扫未用导入；`tools/cdp-eval.mjs` 是模拟器 WebView 的调试口执行器；`tools/daily-words.mjs`（配 `.vbs`）算当天的账并可弹一条 Windows 通知（§7.4 段③）；`backups/` 存历史快照。
 
-移动版（D45）复用同一棵依赖树：`mobile/` 是一个 Capacitor 工程，构建脚本把 `server.js` 等 11 个后端模块连同 `public/`、`data/cefr.json` 原样拷进 `www/nodejs/`，由内嵌的 nodejs-mobile 内核执行；加载页与移动入口在 `mobile/nodejs-src/` 与 `mobile/www/`。构建与首次启动说明见 `mobile/README.md`。
+移动版（D45）复用同一棵依赖树：`mobile/` 是一个 Capacitor 工程，构建脚本把 `server.js` 等 14 个后端模块连同 `public/`、`data/cefr.json` 原样拷进 `www/nodejs/`，由内嵌的 nodejs-mobile 内核执行；加载页与移动入口在 `mobile/nodejs-src/` 与 `mobile/www/`。构建与首次启动说明见 `mobile/README.md`。
 
 ### 4.2 vocab.js（纯字符串层）
 
@@ -620,10 +621,12 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 - **随行口径**：手机 VocabApp 改用应用内词表（D48 的「用回应用内词表」），同步把内容拉进沙盒，不再指向 Obsidian 文件夹里那份；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这两个文件，手机 Obsidian 里会出现落后的可编辑副本，建议在它的 ignore paths 里排除。api.github.com 国内直连时好时坏：手机代理若是 VPN 模式（Clash、sing-box 那类），内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，数据两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务，另行决定。
 - **现状与接续**：整条链路已落地，见 D68 与 §4.10。`sync.js` 三段（合并核心 / 传输 / 编排，第三份文件与「默认取远端」见 D70）、`settings.js` 的 `sync` 字段与校验、`server.js` 的 `GET /api/sync` 与 `run` / `takeback` / `test` 三条 POST、前端顶栏芯片与浮层（撞车拍板 + 按词取回）、设置页的「双端同步」分组、`mobile/build-nodejs.mjs` 的拷贝清单，都在仓库里；测试见 §6 的 `sync-merge.test.js` 与 `sync.test.js`（内存版假 GitHub 在 `test/fake-github.js`）。真机侧已出 APK 1.1.8 并在模拟器验过：设置页分组、芯片与浮层在 411px 下无横滚，应用内跑真 GitHub 的传输验到被 401 拒（说明内嵌 Node 连得上 api.github.com 并走完 TLS），成功推送那段卡在两件还没办的事上（2026-12-02 核实）。一是**令牌的仓库范围**：现有的细粒度 PAT 看不到任何私有仓库，目标仓库不在它的范围里。去令牌页把 Repository access 改成 Only select repositories 并勾上目标仓库，或重新生成一颗、把 `.env` 里的值换掉。二是**仓库名**还没报过来。两件补齐后的路：设置页配置（enabled / repo / branch / keyName，密钥名用 `.env` 里的 `GITHUB_SYNC`）→ 测试连接 → 首推；手机要等一版重新打包的 APK：装机验过的 1.1.8 是 D70 之前那版，里面没有 `srs.js` / `writing.js` 与产出清单这一路（今晚只做代码与桌面验证，没有重打包）。桌面本机的拦路层已经补掉：Watt Toolkit 的 hosts 加速把 GitHub 全域指到 127.0.0.1，本地转发器用自签根证书顶替链路，浏览器信任它而 Node 不认。现在 `VocabApp.bat` 每次启动都把这张根证书（SteamTools Certificate）导出成项目根的 `github-ca.pem` 并设 `NODE_EXTRA_CA_CERTS`，实测 api.github.com 返回 200，证书到期换发也不用再管；`.gitignore` 已排除该文件。① 与 ③ 的进展见各自小节。
 
-**③ 每日提醒——未开工**
+**③ 每日提醒——桌面这一半已落地（2026-12-03），安卓未开工**
 
-- 安卓：`@capacitor/local-notifications`，每次打开 App 把未来 7 天的通知排好（正文是那天的 5 个词与到期数），另留一条通用的循环兜底；APK 加 `POST_NOTIFICATIONS` 与 `SCHEDULE_EXACT_ALARM`；点通知直达「今日」。
-- Windows：任务计划程序每天定时跑 `node tools/daily-words.mjs`——直接读词表与复习日志，服务开不开都行；PowerShell 弹系统 toast，点击开浏览器到「今日」；设置页一个开关（`schtasks /Create`，用户级任务）。提醒时间放设置页，默认 08:00。
+- Windows：`tools/daily-words.mjs` 直接读词表与两份邻居文件，用 `today.js` 的同一套算法算出今天这本账（`--json` 给机器读、`--date` 预览别的日子、`--notify` 才弹通知），服务开不开都行，跑完就退出——没有常驻进程、没有开机自启，符合「不要后台保活」。弹的是 WinRT toast，标题带日期，正文工作日是「新词 7 个（列出前 5 个）· 到期 N 个」，周末换成「今天练产出：六个词」。**注册要人点一次**：设置页那个开关没做之前，用管理员外的普通权限跑一次即可——
+  `schtasks /Create /TN VocabApp每日单词 /SC DAILY /ST 08:00 /TR "wscript.exe \"<项目目录>\tools\daily-words.vbs\""`
+  （`tools/daily-words.vbs` 用 `nodew` 静默起脚本，命令在 `.vbs` 里写死绝对路径；`/TR` 里直接塞带空格的路径会被 `schtasks` 拆错）。这一步 2026-12-03 只在沙盒里验了脚本本身，注册命令留给用户执行——系统级改动不当夜做。
+- 安卓：`@capacitor/local-notifications`，每次打开 App 把未来 7 天的通知排好（正文是那天的新词与到期数），另留一条通用的循环兜底；APK 加 `POST_NOTIFICATIONS` 与 `SCHEDULE_EXACT_ALARM`；点通知直达「今日」。要动 `mobile/` 工程并重打包，未开工。
 
 ---
 

@@ -21,14 +21,13 @@ import { createStore } from './store.js';
 import { createStateFile } from './state-file.js';
 import { openInEditor, pickWindowsFile } from './desktop-host.js';
 import { createSync, LOG_NAME, VOCAB_NAME, WRITING_NAME } from './sync.js';
-import { parseLog, replay, dueCards, newPicks, promotions } from './srs.js';
+import { computeToday } from './today.js';
 import {
   parse as parseWriting,
   findBlock as findWritingBlock,
   planSetLevel as planWritingLevel,
   planSetNote as planWritingNote,
   applyWritingEdits,
-  dayKind,
   todayStr,
   LEVELS as WRITING_LEVELS,
 } from './writing.js';
@@ -290,10 +289,8 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
   // syncInit 是给测试注入假远端与短防抖的，生产留空。
   const syncConfig = () => currentSettings().sync || {};
 
-  // 今日账（D70）：工作日的再认三段与周末的产出段，全部从词表与两份邻居文件现算，一次模型都不调。
+  // 今日账（D70）：工作日的再认三段与周末的产出段，算法在 today.js（与每日提醒共用一份）。
   // 产出清单与词表同目录、同一套备份规矩，但自己一条写队列、自己一份 30 轮转。
-  const NEW_WORDS_PER_DAY = 7;
-  const WORDS_PER_WEEKEND = 6;
   const GRADES = [1, 2, 3, 4];
   const dataDir = () => path.dirname(store.target());
   const readSide = (p) => {
@@ -332,18 +329,6 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     ...syncInit,
   });
   const byWord = (parsed, word) => parsed.entries.find((e) => e.word.toLowerCase() === String(word).toLowerCase()) || null;
-  // 对外一律用「义项在这条词条里的第几条」做键（与 `word#sense`、planSetSensesChecked 同口径）；
-  // 解析结果里那个 `index` 是文件行号，只属于写盘定位，不能端给界面或日志。
-  const senseViews = (entry) => entry.senses.map((s, i) => ({ sense: i, level: s.level, definition: s.definition, chinese: s.chinese, example: s.example, checked: s.checked }));
-  // 一个词练哪条义项：已勾里挑档位最高的那条（最难的先上），同档取靠前那条。
-  const hardestChecked = (entry) => {
-    let best = -1;
-    entry.senses.forEach((s, i) => {
-      if (!s.checked) return;
-      if (best < 0 || CEFR_LEVELS.indexOf(s.level) > CEFR_LEVELS.indexOf(entry.senses[best].level)) best = i;
-    });
-    return best < 0 ? null : senseViews(entry)[best];
-  };
 
   function writingBook() {
     const parsed = parseWriting(readSide(writingFile()));
@@ -358,75 +343,12 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     if (parsed.errors.length) {
       throw httpError(500, 'parseErrors', '词表有解析不了的行，先修好再看今日', { errors: parsed.errors.slice(0, 5) });
     }
-    const { entries } = parsed;
-    const states = replay(parseLog(readSide(logFile())).entries);
-    const rated = new Set(states.keys());
-    const key = (w, s) => `${String(w).toLowerCase()}#${s}`;
-    const isChecked = (w, s) => Boolean(byWord(parsed, w)?.senses[s]?.checked);
-    const day = dayKind(now);
-    const date = todayStr(now);
-    // 新词池 = 还有义项没勾上、而且一条都没评过的词。评过的词已经在这台设备的复习账上了，
-    // 它没评上的那些义项走「漏网」进到期段，不该再被当生词推一遍（否则天天见到同一批）。
-    const seenWord = (e) => senseViews(e).some((v) => rated.has(key(e.word, v.sense)));
-    const uncheckedWords = entries.filter((e) => e.senses.some((s) => !s.checked) && !seenWord(e));
-
-    const newWords =
-      day === 'weekday'
-        ? newPicks(uncheckedWords.map((e) => e.word), date, NEW_WORDS_PER_DAY).map((w) => {
-            const e = byWord(parsed, w);
-            return { word: e.word, chapter: e.chapter, senses: senseViews(e).filter((v) => !v.checked) };
-          })
-        : [];
-
-    const due = [];
-    for (const st of dueCards(states, now)) {
-      const e = byWord(parsed, st.w);
-      const view = e ? senseViews(e)[st.s] : null;
-      if (!view || view.checked) continue;
-      due.push({ ...view, word: e.word, chapter: e.chapter, dueAt: st.dueAt, intervalDays: st.intervalDays, lastG: st.lastG, missed: false });
-    }
-    // 漏网：进过复习的词里那些既没评上也没勾上的义项，并进到期段，界面上不另立第四段。
-    for (const e of entries) {
-      const views = senseViews(e);
-      if (!views.some((v) => rated.has(key(e.word, v.sense)))) continue;
-      for (const v of views) {
-        if (v.checked || rated.has(key(e.word, v.sense))) continue;
-        due.push({ ...v, word: e.word, chapter: e.chapter, dueAt: null, intervalDays: 0, lastG: 0, missed: true });
-      }
-    }
-
-    const promote = [];
-    for (const st of promotions(states, isChecked)) {
-      const e = byWord(parsed, st.w);
-      const view = e ? senseViews(e)[st.s] : null;
-      if (!view || view.checked) continue;
-      promote.push({ ...view, word: e.word, chapter: e.chapter, intervalDays: st.intervalDays });
-    }
-
-    const writing = writingBook();
-    const items = [];
-    if (day === 'weekend') {
-      const cands = entries.filter((e) => writing.gradeOf(e.word) !== 3 && hardestChecked(e)).map((e) => e.word);
-      for (const w of newPicks(cands, date, WORDS_PER_WEEKEND)) {
-        const e = byWord(parsed, w);
-        items.push({ ...hardestChecked(e), word: e.word, chapter: e.chapter, writing: writing.gradeOf(e.word) });
-      }
-    }
-
-    return {
-      day,
-      date,
-      counts: { newWords: newWords.length, due: due.length, promotions: promote.length, writing: items.length },
-      pool: uncheckedWords.length,
-      newWords,
-      due,
-      promotions: promote,
-      writing: {
-        items,
-        blocks: writing.blocks.map((b) => ({ word: b.word, level: b.level, date: b.date, note: b.note })),
-        errors: writing.errors.length,
-      },
-    };
+    return computeToday({
+      entries: parsed.entries,
+      logText: readSide(logFile()),
+      writingText: readSide(writingFile()),
+      now,
+    });
   }
 
   // 日志只追加：id 由写入方现编，同步按 id 取并集，两台设备撞车的概率可以忽略。
