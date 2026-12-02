@@ -1,5 +1,6 @@
 // 顶栏的同步芯片与浮层（D68）：芯片只报「现在是什么状态」，动手都在浮层里——立即同步、
-// 首次同步那一次三选一、逐词拍板冲突。远端的内容落到本机之后把词表重读一遍，界面不留在旧数据上。
+// 首次同步那一次三选一、撞车拍板。默认口径是「按远端解决」（D70）：本机那版落在备份里，
+// 事后按词取回。远端的内容落到本机之后把词表重读一遍，界面不留在旧数据上。
 
 import { $, api, toast, report, diffView, fitChrome } from './core.js';
 
@@ -9,7 +10,7 @@ export function initSync(deps) {
   if (deps?.reloadVocab) reloadVocab = deps.reloadVocab;
 }
 
-const RESULT = { ok: '一切同步', conflicts: '有冲突没推', error: '上次失败', firstChoice: '等你定一次' };
+const RESULT = { ok: '一切同步', conflicts: '等你拍板一次', error: '上次失败', firstChoice: '等你定一次' };
 const when = (iso) =>
   iso ? new Date(iso).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '还没跑过';
 
@@ -17,7 +18,7 @@ const when = (iso) =>
 function chipOf(s) {
   if (!s.enabled) return null;
   if (s.running) return ['同步中', 'busy'];
-  if (s.conflicts.length) return [`${s.conflicts.length} 处冲突`, 'bad'];
+  if (s.conflicts.length) return [`${s.conflicts.length} 处要拍板`, 'bad'];
   if (s.lastResult === 'error') return ['失败', 'bad'];
   if (s.lastResult === 'firstChoice') return ['要先定一次', 'bad'];
   if (s.dirty) return ['待同步', 'busy'];
@@ -99,20 +100,14 @@ async function run(state, label, body) {
   }
 }
 
-async function pick(word, side, row) {
+async function post(path, body, note, label) {
   if (busy) return;
   busy = true;
-  for (const b of row.querySelectorAll('button')) b.disabled = true;
-  const note = document.createElement('span');
+  for (const b of note.parentElement.querySelectorAll('button')) b.disabled = true;
+  note.textContent = label;
   note.className = 'save-state';
-  note.textContent = side === 'ours' ? '留着本机这一版…' : '换上远端这一版…';
-  row.append(note);
   try {
-    status = await api('/api/sync/resolve', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ word, side }),
-    });
+    status = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     await settle(note, status);
   } catch (e) {
     report(note, `没改成：${e.message}`, true);
@@ -123,8 +118,10 @@ async function pick(word, side, row) {
   }
 }
 
-function renderConflicts(box) {
-  for (const c of status.conflicts) {
+// 护栏拦下来那一次（D70）：一次撞车太多，像是远端被整份重写过，所以一个字节都没动，等这里拍板。
+function renderConflicts(box, state) {
+  line(box, 'sync-line bad', `${status.conflicts.length} 处撞车，比平时多——这一轮本机一个字节都没改。`);
+  for (const c of status.conflicts.slice(0, 8)) {
     const item = document.createElement('div');
     item.className = 'mig-item';
     const title = document.createElement('div');
@@ -132,20 +129,50 @@ function renderConflicts(box) {
     title.textContent = c.word;
     const badge = document.createElement('span');
     badge.className = 'tag mig-tag-conflict';
-    badge.textContent = c.ours === null ? '本机删了它' : c.theirs === null ? '远端删了它' : '两边不同';
+    badge.textContent = `${c.kind === 'writing' ? '产出清单' : '词表'}${c.ours === null ? ' · 本机没有' : c.theirs === null ? ' · 远端删了' : ''}`;
     title.append(' ', badge);
     item.append(title);
-    if (c.ours === null || c.theirs === null) line(item, 'sync-line', '有一边已经把这个词删掉：留下就是保留这一版，去掉就是照另一边删。');
-    else item.append(diffView(c.ours, c.theirs));
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.append(
-      makeBtn('保留本机', 'primary', () => pick(c.word, 'ours', row)),
-      makeBtn('采用远端', 'ghost', () => pick(c.word, 'theirs', row)),
-    );
-    item.append(row);
+    if (c.ours !== null && c.theirs !== null) item.append(diffView(c.ours, c.theirs));
     box.append(item);
   }
+  if (status.conflicts.length > 8) line(box, 'sync-line', `另外 ${status.conflicts.length - 8} 处没列出来，一并按同一个选择处理。`);
+  const row = document.createElement('div');
+  row.className = 'row';
+  const note = document.createElement('span');
+  note.className = 'save-state';
+  row.append(
+    makeBtn('全部按远端解决', 'primary', () => {
+      note.remove();
+      row.append(note);
+      post('/api/sync/run', { force: true }, note, '按远端做完…');
+    }),
+    makeBtn('先不动', 'ghost', closeSheet),
+    note,
+  );
+  box.append(row);
+}
+
+// 已经按远端解决的那些：本机那版在覆盖前落进了 backups，按词给一次反悔的机会。
+function renderRecovered(box) {
+  const list = status.recovered || [];
+  if (!list.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'sync-recovered';
+  line(wrap, 'sync-line', `近 ${list.length} 处撞车已按远端解决（本机那一版都还留在备份里，可以取回）：`);
+  for (const r of [...list].reverse()) {
+    const row = document.createElement('div');
+    row.className = 'sync-recovered-row';
+    const label = document.createElement('span');
+    label.textContent = `${r.word} · ${r.file === 'Vocabulary.writing.md' ? '产出清单' : '词表'} · ${when(r.at)}`;
+    const note = document.createElement('span');
+    note.className = 'save-state';
+    row.append(label);
+    if (r.backup) row.append(makeBtn('取回本机那版', 'ghost', () => post('/api/sync/takeback', { word: r.word, file: r.file }, note, '取回中…')));
+    else line(row, 'sync-line', '本机这一版本来就没有这个词，没什么可取回。');
+    row.append(note);
+    wrap.append(row);
+  }
+  box.append(wrap);
 }
 
 // 首次同步的三选一：本机还没有对照基准，而远端已经有一份词表。
@@ -193,10 +220,8 @@ function renderSheet() {
     line(box, 'sync-line', `约 ${mins} 分后自己再试一轮；修好了点「立即同步」马上试。`);
   }
   if (status.lastResult === 'firstChoice') renderFirstChoice(box, state);
-  if (status.conflicts.length) {
-    line(box, 'sync-line', `${status.conflicts.length} 处冲突，选完之前不推`);
-    renderConflicts(box);
-  }
+  if (status.conflicts.length) renderConflicts(box, state);
+  renderRecovered(box);
 
   const foot = document.createElement('div');
   foot.className = 'row';

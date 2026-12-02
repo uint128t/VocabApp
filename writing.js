@@ -106,7 +106,7 @@ export function findBlock(parsed, word) {
 }
 
 // 把新段落按排序键插进该在的位置：排在第一个比它大的段落前面，否则接在末尾。
-function planInsertBlock(text, parsed, block) {
+export function planInsertBlock(text, parsed, block) {
   const lines = text.split(/\r?\n/);
   const key = sortKey(block.word);
   const after = parsed.blocks
@@ -164,6 +164,25 @@ export function planSetNote(text, word, note) {
     return { edits: [{ type: 'replace', lineStart: block.noteLine, lineEnd: block.noteLine, newText: '', word: w }], block: { ...block, note: null } };
   }
   return { edits: [{ type: 'replace', lineStart: block.noteLine, lineEnd: block.noteLine, newText: `- 批注：${flat}`, word: w }], block: { ...block, note: flat } };
+}
+
+// 整段替换与删除：同步的三方合并拿它们把某一边的版本搬到画布上（与词表的 plan* 同一套路）。
+export function planReplaceBlock(text, word, block) {
+  const parsed = parse(text);
+  const found = findBlock(parsed, word);
+  if (!found) return { edits: [], noop: true, missing: true };
+  return { edits: [{ type: 'replace', lineStart: found.lineStart, lineEnd: found.lineEnd, newText: blockLines(block).join('\n'), word }] };
+}
+
+export function planDeleteBlock(text, word) {
+  const parsed = parse(text);
+  const found = findBlock(parsed, word);
+  if (!found) return { edits: [], noop: true, missing: true };
+  // 连段落后面那个空行一起吃掉，否则删几次就攒出一串空行。
+  const lines = text.split(/\r?\n/);
+  let end = found.lineEnd;
+  if (lines[end + 1] === '' && lines[end + 2] !== undefined) end += 1;
+  return { edits: [{ type: 'replace', lineStart: found.lineStart, lineEnd: end, newText: '', word }] };
 }
 
 export function applyWritingEdits(text, edits) {

@@ -8,7 +8,7 @@ import { createApp, isLoopbackRequest } from '../server.js';
 import { createStore } from '../store.js';
 import { createStateFile } from '../state-file.js';
 import { createSettings } from '../settings.js';
-import { LOG_NAME, VOCAB_NAME } from '../sync.js';
+import { LOG_NAME, VOCAB_NAME, WRITING_NAME } from '../sync.js';
 import { AUTO_BACKUP } from '../store.js';
 import { fakeGitHub } from './fake-github.js';
 import { parseEnv, loadConfig, readKeysFile } from '../config.js';
@@ -1586,11 +1586,11 @@ test('同步路由：关着一个请求都不发、开起来首推、写盘后�
   const badFirst = await post(base, '/api/sync/run', { first: 'sideways' });
   assert.equal(badFirst.status, 400);
   assert.equal(badFirst.body.error.code, 'badFirst');
-  assert.equal((await post(base, '/api/sync/resolve', { word: 'absorb', side: 'mine' })).body.error.code, 'badSide');
-  assert.equal((await post(base, '/api/sync/resolve', { word: 'absorb', side: 'ours' })).body.error.code, 'conflictNotFound');
+  assert.equal((await post(base, '/api/sync/takeback', { word: 'absorb' })).body.error.code, 'recoveredNotFound');
+  assert.equal((await post(base, '/api/sync/takeback', { word: 'absorb', file: 'x.md' })).body.error.code, 'badFile');
 });
 
-test('同步路由：首次问一次、逐词比对合并不丢词、冲突露出来再拍板', async () => {
+test('同步路由：首次问一次、逐词比对合并不丢词、撞车按远端解决并可取回', async () => {
   const withCover = `${FIXTURE}\n### C\n\n- cover\n  - [ ] #B2 - include - The book covers love.\n`;
   const fake = fakeGitHub({ files: { [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '' } });
   const { base, file } = await start(FIXTURE, { syncInit: { fetchImpl: fake.fetchImpl, debounceMs: 3_600_000, pollMs: 3_600_000 } });
@@ -1615,19 +1615,27 @@ test('同步路由：首次问一次、逐词比对合并不丢词、冲突露�
   assert.ok(mergedText.includes('- cover') && mergedText.includes('- absorb') && mergedText.includes('- ballpoint'));
   assert.equal(fake.files()[VOCAB_NAME], mergedText);
 
-  // 同一个词两边写得不一样 → 进冲突清单、不推；拍板采用远端之后才推
+  // 同一个词两边写得不一样 → 默认按远端解决（D70）：本机落下远端那一版，并记下能取回
   fs.writeFileSync(file, mergedText.replace('#B1 - take in', '#B1 - digest'));
-  fake.put({ [VOCAB_NAME]: mergedText.replace('#B1 - take in', '#B1 - swallow'), [LOG_NAME]: '' });
-  const headBefore = fake.branch;
-  const conflict = await post(base, '/api/sync/run', {});
-  assert.equal(conflict.body.lastResult, 'conflicts');
-  assert.deepEqual(conflict.body.conflicts.map((c) => c.word), ['absorb']);
-  assert.equal((await post(base, '/api/sync/run', {})).body.lastResult, 'conflicts');
-  assert.equal(fake.branch, headBefore, '有冲突就不推');
-
-  const resolved = await post(base, '/api/sync/resolve', { word: 'absorb', side: 'theirs' });
-  assert.equal(resolved.body.conflicts.length, 0);
+  fake.put({ [VOCAB_NAME]: mergedText.replace('#B1 - take in', '#B1 - swallow'), [LOG_NAME]: '', [WRITING_NAME]: '' });
+  const clash = await post(base, '/api/sync/run', {});
+  assert.equal(clash.body.lastResult, 'ok');
+  assert.equal(clash.body.resolved, 1);
+  assert.deepEqual(clash.body.conflicts, []);
+  assert.deepEqual(clash.body.recovered.map((r) => r.word), ['absorb']);
   const after = fs.readFileSync(file, 'utf8');
-  assert.ok(after.includes('#B1 - swallow') && !after.includes('#B1 - digest'));
-  assert.equal(fake.files()[VOCAB_NAME], after);
+  assert.ok(after.includes('#B1 - swallow') && !after.includes('#B1 - digest'), '本机换成远端那一版');
+  assert.equal(fake.files()[VOCAB_NAME], after, '合并结果推了上去');
+
+  // 反悔：从覆盖前的备份里把本机那一版取回来，跟着推上去让两台设备一致
+  const back = await post(base, '/api/sync/takeback', { word: 'absorb' });
+  assert.equal(back.body.lastResult, 'ok');
+  const restored = fs.readFileSync(file, 'utf8');
+  assert.ok(restored.includes('#B1 - digest') && !restored.includes('#B1 - swallow'));
+  assert.equal(fake.files()[VOCAB_NAME], restored);
+  assert.deepEqual((await (await fetch(`${base}/api/sync`)).json()).recovered, []);
+
+  // 没有这条取回记录 / 文件名不对，都走各自的错误码
+  assert.equal((await post(base, '/api/sync/takeback', { word: 'ballpoint' })).body.error.code, 'recoveredNotFound');
+  assert.equal((await post(base, '/api/sync/takeback', { word: 'absorb', file: 'elsewhere.md' })).body.error.code, 'badFile');
 });

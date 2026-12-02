@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createSync, LOG_NAME, VOCAB_NAME } from '../sync.js';
+import { createSync, LOG_NAME, VOCAB_NAME, WRITING_NAME } from '../sync.js';
 import { createStore } from '../store.js';
 import { createStateFile } from '../state-file.js';
 import { fakeGitHub } from './fake-github.js';
@@ -34,20 +34,27 @@ after(() => {
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function setup({ vocab = FIXTURE, log = '', enabled = true, missingFile = false, fake = fakeGitHub({ withBranch: false }), debounceMs = 10, pollMs = 3_600_000, startupDelayMs = 3000, now = () => new Date() } = {}) {
+function setup({ vocab = FIXTURE, log = '', writing = '', enabled = true, missingFile = false, fake = fakeGitHub({ withBranch: false }), debounceMs = 10, pollMs = 3_600_000, startupDelayMs = 3000, now = () => new Date() } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocab-sync-'));
   dirs.push(dir);
   const file = path.join(dir, 'Vocabulary.md');
   if (!missingFile) fs.writeFileSync(file, vocab);
   const logPath = path.join(dir, LOG_NAME);
   if (log) fs.writeFileSync(logPath, log);
-  const store = createStore({ file, backupDir: path.join(dir, 'backups') });
+  const writingPath = path.join(dir, WRITING_NAME);
+  if (writing) fs.writeFileSync(writingPath, writing);
+  const backupDir = path.join(dir, 'backups');
+  const store = createStore({ file, backupDir });
+  const writingStore = createStore({ file: writingPath, backupDir });
   const stateFile = createStateFile({ file: path.join(dir, 'sync.json') });
   const cfg = { enabled, repo: 'me/vocab-data', branch: 'main', keyName: 'GITHUB' };
   let tok = 'ghp_test';
   const sync = createSync({
     store,
     logFile: logPath,
+    writingFile: writingPath,
+    writeWriting: (text) => writingStore.writeWithBackup(text).backup,
+    readBackup: (name) => (fs.existsSync(path.join(backupDir, path.basename(String(name)))) ? fs.readFileSync(path.join(backupDir, path.basename(String(name))), 'utf8') : null),
     settings: () => cfg,
     token: () => tok,
     stateFile,
@@ -62,6 +69,7 @@ function setup({ vocab = FIXTURE, log = '', enabled = true, missingFile = false,
     dir,
     file,
     logPath,
+    writingPath,
     store,
     stateFile,
     cfg,
@@ -72,7 +80,9 @@ function setup({ vocab = FIXTURE, log = '', enabled = true, missingFile = false,
     },
     read: () => fs.readFileSync(file, 'utf8'),
     readLog: () => (fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : ''),
+    readWriting: () => (fs.existsSync(writingPath) ? fs.readFileSync(writingPath, 'utf8') : ''),
     write: (t) => fs.writeFileSync(file, t),
+    writeWritingFile: (t) => fs.writeFileSync(writingPath, t),
     backups: () => (fs.existsSync(path.join(dir, 'backups')) ? fs.readdirSync(path.join(dir, 'backups')).length : 0),
   };
 }
@@ -144,40 +154,122 @@ test('disjoint changes on both sides merge into one commit carrying both files',
   assert.equal(r.dirty, false);
 });
 
-test('a conflict keeps ours locally, blocks the push, and resolves', async () => {
+test('撞车默认按远端解决：本机换成远端那一版，覆盖前留的备份可按词取回', async () => {
   const t = setup();
   await t.sync.run();
   t.write(absorbEdited);
-  t.fake.put({ [VOCAB_NAME]: absorbEditedDifferently });
+  t.fake.put({ [VOCAB_NAME]: absorbEditedDifferently, [LOG_NAME]: '' });
   const r = await t.sync.run();
-  assert.equal(r.lastResult, 'conflicts');
-  assert.equal(r.conflicts.length, 1);
-  assert.equal(r.conflicts[0].word, 'absorb');
-  assert.ok(t.read().includes('soak up'));
-  const pushes = t.fake.calls.filter((c) => c.m === 'PATCH');
-  assert.equal(pushes.length, 0);
-  assert.equal(t.fake.files()[VOCAB_NAME], absorbEditedDifferently);
-  // 再跑一次：远端没动、有冲突 → 还是不推
-  await t.sync.run();
-  assert.equal(t.fake.calls.filter((c) => c.m === 'PATCH').length, 0);
-
-  const after = await t.sync.resolve({ word: 'absorb', side: 'theirs' });
-  assert.equal(after.conflicts.length, 0);
-  assert.ok(t.read().includes('absorbed the ink'));
+  // D70：撞车不再拦推送，也不再把界面停在「先拍板」
+  assert.equal(r.lastResult, 'ok');
+  assert.deepEqual(r.conflicts, []);
+  assert.equal(r.resolved, 1);
+  assert.ok(t.read().includes('absorbed the ink'), '本机落下的是远端那一版');
+  assert.ok(!t.read().includes('soak up'));
   assert.equal(t.fake.files()[VOCAB_NAME], t.read());
-  assert.equal(after.lastResult, 'ok');
+  assert.equal(r.recovered.length, 1);
+  assert.equal(r.recovered[0].word, 'absorb');
+  assert.equal(r.recovered[0].file, VOCAB_NAME);
+  assert.ok(r.recovered[0].backup, '覆盖前那份备份的名字记进状态');
   assert.ok(t.backups() >= 1);
+
+  // 取回：从备份里把这个词挖回来，再推上去让两台设备一致
+  const back = await t.sync.takeBack({ word: 'absorb' });
+  assert.equal(back.lastResult, 'ok');
+  assert.ok(t.read().includes('soak up'));
+  assert.equal(t.fake.files()[VOCAB_NAME], t.read());
+  assert.deepEqual(back.recovered, [], '取回过的记录不再列出来');
+
+  // 备份被轮换掉了：说清楚取不回，不拿别的版本糊弄
+  const t2 = setup();
+  await t2.sync.run();
+  t2.write(absorbEdited);
+  t2.fake.put({ [VOCAB_NAME]: absorbEditedDifferently, [LOG_NAME]: '' });
+  const r2 = await t2.sync.run();
+  const name = r2.recovered[0].backup;
+  fs.renameSync(path.join(t2.dir, 'backups', name), path.join(t2.dir, 'backups', `${name}.moved`));
+  await assert.rejects(() => t2.sync.takeBack({ word: 'absorb' }), (e) => e.code === 'backupGone');
+  assert.ok(t2.read().includes('absorbed the ink'), '取回失败就不动盘');
 });
 
-test('resolving with ours where theirs deleted keeps the word and pushes it', async () => {
+test('一次撞车多到像远端被整份重写：先停下来问一次，本机一个字节都不动', async () => {
+  const t = setup();
+  await t.sync.run();
+  const ours = FIXTURE.replace('take in - Plants absorb water.', 'take in - Ours absorb.')
+    .replace('a pen - This ballpoint leaks.', 'a pen - Ours ballpoint.');
+  const theirs = FIXTURE.replace('take in - Plants absorb water.', 'take in - Theirs absorb.')
+    .replace('a pen - This ballpoint leaks.', 'a pen - Theirs ballpoint.');
+  t.write(ours);
+  t.fake.put({ [VOCAB_NAME]: theirs, [LOG_NAME]: '' });
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'conflicts');
+  assert.equal(r.conflicts.length, 2, '两个词的档位都不对付');
+  assert.equal(r.resolved, 0);
+  assert.equal(t.read(), ours, '护栏拦下来时本机原样不动');
+  assert.equal(t.fake.files()[VOCAB_NAME], theirs);
+  assert.equal(t.fake.calls.filter((c) => c.m === 'PATCH').length, 0, '也没往远端推');
+  // 再自动跑一轮还是停在这儿
+  assert.equal((await t.sync.run()).lastResult, 'conflicts');
+  // 拍板之后照默认口径做完
+  const after = await t.sync.run({ force: true });
+  assert.equal(after.lastResult, 'ok');
+  assert.ok(t.read().includes('Theirs absorb.'));
+  assert.ok(t.read().includes('Theirs ballpoint'));
+  assert.equal(after.recovered.length, 2);
+  assert.deepEqual(after.conflicts, []);
+});
+
+test('本机删了、远端改了那个词：按远端留下，取回就是把删除还回去', async () => {
+  const t = setup();
+  await t.sync.run();
+  t.write(FIXTURE.replace('- absorb\n  - [ ] #B1 - take in - Plants absorb water.\n\n', ''));
+  t.fake.put({ [VOCAB_NAME]: absorbEdited, [LOG_NAME]: '' });
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'ok');
+  assert.equal(r.conflicts.length, 0);
+  assert.equal(r.resolved, 1);
+  assert.ok(t.read().includes('soak up'), '远端那一版留在本机');
+  const back = await t.sync.takeBack({ word: 'absorb' });
+  assert.equal(back.lastResult, 'ok');
+  assert.equal(t.read().includes('- absorb'), false, '备份里没有这个词 → 取回就是把它删掉');
+  assert.equal(t.fake.files()[VOCAB_NAME], t.read());
+});
+
+test('远端删了某个词而本机没动它：直接采用删除，不算撞车', async () => {
   const t = setup({ vocab: withAngle });
   await t.sync.run();
   const remoteDeleted = withAngle.replace('- angle\n  - [ ] #A2 - the space between two lines - The angle was 45 degrees.\n\n', '');
-  t.fake.put({ [VOCAB_NAME]: remoteDeleted });
+  t.fake.put({ [VOCAB_NAME]: remoteDeleted, [LOG_NAME]: '' });
   const r = await t.sync.run();
-  // 本地没动、远端删了 → 直接采用删除，不算冲突
   assert.equal(r.lastResult, 'ok');
+  assert.equal(r.resolved, 0);
   assert.equal(t.read().includes('- angle'), false);
+});
+
+test('产出清单也进这一轮：远端没这份文件时本机那版原样推上去', async () => {
+  const writing = '## absorb\n\n- 档 2 · 上次 2026-12-01\n';
+  const t = setup({ writing });
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'ok');
+  assert.equal(t.fake.files()[WRITING_NAME], writing);
+  assert.ok(t.fake.calls.some((c) => c.m === 'POST' && c.p === '/git/commits' && c.body.message.includes('产出 +1')));
+});
+
+test('产出清单撞车同样按远端，取回写的是第三个文件', async () => {
+  const t = setup({ writing: '## absorb\n\n- 档 3 · 上次 2026-12-05\n' });
+  await t.sync.run();
+  t.fake.put({ [VOCAB_NAME]: FIXTURE, [LOG_NAME]: '', [WRITING_NAME]: '## absorb\n\n- 档 1 · 上次 2026-11-20\n- 批注：远端补的\n' });
+  t.writeWritingFile('## absorb\n\n- 档 3 · 上次 2026-12-06\n');
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'ok');
+  assert.equal(r.resolved, 1);
+  assert.equal(t.readWriting(), '## absorb\n- 档 1 · 上次 2026-11-20\n- 批注：远端补的\n', '整份按工具的规范格式重写：词头与它的行之间不空行');
+  assert.equal(r.recovered[0].file, WRITING_NAME);
+  assert.ok(r.recovered[0].backup.startsWith('Vocabulary.writing.'), '备份用的是产出清单自己的前缀');
+  const back = await t.sync.takeBack({ word: 'absorb', file: WRITING_NAME });
+  assert.equal(back.lastResult, 'ok');
+  assert.equal(t.readWriting(), '## absorb\n- 档 3 · 上次 2026-12-06\n');
+  assert.equal(t.fake.files()[WRITING_NAME], t.readWriting());
 });
 
 test('losing the ref race refetches, merges the winner, and retries', async () => {
@@ -399,22 +491,13 @@ test('first sync with a populated remote asks before touching anything', async (
   assert.equal(fake3.files()[VOCAB_NAME], t3.read());
 });
 
-test('disabled sync does nothing; a conflict deleted locally resolves to deletion', async () => {
+test('没开同步就一件事都不做', async () => {
   const t = setup({ enabled: false });
   const r = await t.sync.run();
   assert.equal(r.reason, 'disabled');
   assert.equal(t.fake.calls.length, 0);
-
-  const t2 = setup();
-  await t2.sync.run();
-  t2.write(FIXTURE.replace('- absorb\n  - [ ] #B1 - take in - Plants absorb water.\n\n', ''));
-  t2.fake.put({ [VOCAB_NAME]: absorbEdited });
-  const r2 = await t2.sync.run();
-  assert.equal(r2.lastResult, 'conflicts');
-  assert.equal(r2.conflicts[0].ours, null);
-  // 远端改了、本地删了：选本机 = 删掉远端那一版
-  const after = await t2.sync.resolve({ word: 'absorb', side: 'ours' });
-  assert.equal(after.conflicts.length, 0);
-  assert.equal(t2.read().includes('- absorb'), false);
-  assert.equal(t2.fake.files()[VOCAB_NAME], t2.read());
+  assert.equal(r.enabled, false);
+  // touch 也不该排上任何一轮
+  t.sync.touch();
+  assert.equal(t.fake.calls.length, 0);
 });

@@ -20,7 +20,7 @@ import {
 import { createStore } from './store.js';
 import { createStateFile } from './state-file.js';
 import { openInEditor, pickWindowsFile } from './desktop-host.js';
-import { createSync, LOG_NAME, WRITING_NAME } from './sync.js';
+import { createSync, LOG_NAME, VOCAB_NAME, WRITING_NAME } from './sync.js';
 import { parseLog, replay, dueCards, newPicks, promotions } from './srs.js';
 import {
   parse as parseWriting,
@@ -72,6 +72,10 @@ const SYNC_STATUS = {
   conflictNotFound: 404,
   badSide: 400,
   badResolve: 422,
+  recoveredNotFound: 404,
+  backupNoWord: 422,
+  backupGone: 410,
+  badTakeBack: 422,
 };
 
 // 安卓 App 里主界面（http://127.0.0.1:端口）那个 WebView 没有 Capacitor 插件桥，写文件与系统
@@ -282,17 +286,9 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     ...new Set([currentSettings().model, ...currentSettings().extraModels.map((m) => m.name)].filter(Boolean)),
   ];
 
-  // 双端同步（D68）：设置里的 sync 与密钥都现读，改了不用重启服务。复习日志跟词表放同一个目录。
+  // 双端同步（D68）：设置里的 sync 与密钥都现读，改了不用重启服务。复习日志与产出清单跟词表放同一个目录。
   // syncInit 是给测试注入假远端与短防抖的，生产留空。
   const syncConfig = () => currentSettings().sync || {};
-  const sync = createSync({
-    store,
-    logFile: () => path.join(path.dirname(store.target()), LOG_NAME),
-    settings: syncConfig,
-    token: (keyName) => config.readKeys()[keyName] || '',
-    stateFile: createStateFile({ file: path.join(config.stateDir, 'sync.json') }),
-    ...syncInit,
-  });
 
   // 今日账（D70）：工作日的再认三段与周末的产出段，全部从词表与两份邻居文件现算，一次模型都不调。
   // 产出清单与词表同目录、同一套备份规矩，但自己一条写队列、自己一份 30 轮转。
@@ -313,6 +309,27 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     file: writingFile,
     backupDir: config.backupDir || path.join(dataDir(), 'backups'),
     fs,
+  });
+  const backupDir = () => config.backupDir || path.join(dataDir(), 'backups');
+  // 取回要读覆盖前那份备份：只认文件名，路径不穿出去（名字来自状态文件，仍按不可信输入对待）。
+  const readBackup = (name) => {
+    try {
+      return fs.readFileSync(path.join(backupDir(), path.basename(String(name))), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const sync = createSync({
+    store,
+    logFile: () => path.join(path.dirname(store.target()), LOG_NAME),
+    writingFile,
+    // 同步的整文件写全走词表那条队列串行，产出清单这份额外的写不会和它自己撞车。
+    writeWriting: (text) => writingStore.writeWithBackup(text).backup,
+    readBackup,
+    settings: syncConfig,
+    token: (keyName) => config.readKeys()[keyName] || '',
+    stateFile: createStateFile({ file: path.join(config.stateDir, 'sync.json') }),
+    ...syncInit,
   });
   const byWord = (parsed, word) => parsed.entries.find((e) => e.word.toLowerCase() === String(word).toLowerCase()) || null;
   // 对外一律用「义项在这条词条里的第几条」做键（与 `word#sense`、planSetSensesChecked 同口径）；
@@ -1330,7 +1347,8 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       return { status: 200, body: out };
     },
 
-    // 立即同步。失败不抛：run() 把上一次的结果与错误都收进状态里（芯片要显示它们），
+    // 立即同步。force 只压那道护栏：撞车多到该问一次时，带 force 就照默认口径全取远端做完。
+    // 失败不抛：run() 把上一次的结果与错误都收进状态里（芯片要显示它们），
     // 所以这里照常 200，前端读 lastResult / lastError。只有参数不对才走错误码。
     '/api/sync/run': async (req) => {
       const body = await readJson(req);
@@ -1338,18 +1356,18 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       if (first !== undefined && !['remote', 'local', 'merge'].includes(first)) {
         throw httpError(400, 'badFirst', 'first 只能是 remote、local 或 merge');
       }
-      return { status: 200, body: await sync.run({ reason: 'manual', first }) };
+      return { status: 200, body: await sync.run({ reason: 'manual', first, force: Boolean(body.force) }) };
     },
 
-    // 逐词拍板一处冲突：ours 留本机那版、theirs 采用远端那版（某一边为空就是删除）。
-    // 这是四条路由里唯一「冲突已经不存在」会真实发生的一条（浮层开着的时候后台又同步过一轮），
-    // 所以 404 要单独认。
-    '/api/sync/resolve': async (req) => {
+    // 把某个词按远端覆盖前的那版取回来（词表或产出清单，按 file 分）。浮层开着的时候后台又同步过一轮，
+    // 「这条记录没了」会真实发生，所以 404 与 410（备份被轮换掉）都要单独认。
+    '/api/sync/takeback': async (req) => {
       const body = await readJson(req);
       const word = readWord(body);
-      if (body.side !== 'ours' && body.side !== 'theirs') throw httpError(400, 'badSide', 'side 只能是 ours 或 theirs');
+      const file = body.file === undefined || body.file === null ? VOCAB_NAME : body.file;
+      if (file !== VOCAB_NAME && file !== WRITING_NAME) throw httpError(400, 'badFile', 'file 只能是词表或产出清单那两个名字');
       try {
-        return { status: 200, body: await sync.resolve({ word, side: body.side }) };
+        return { status: 200, body: await sync.takeBack({ word, file }) };
       } catch (e) {
         throw e.status ? e : syncHttpError(e);
       }

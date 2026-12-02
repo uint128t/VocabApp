@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { mergeLog, mergeVocab, diffCounts } from '../sync.js';
+import { mergeLog, mergeVocab, mergeWriting, diffCounts } from '../sync.js';
 import { parse } from '../vocab.js';
+import { parse as parseWriting, serialize as serializeWriting } from '../writing.js';
 import { realVocabFile } from './real-vocab.js';
 
 // 三方合并的纯函数测试：13 种词条组合逐行过，外加日志并集、非词条行守卫、结果校验。
@@ -57,7 +58,7 @@ test('both changed the same way: no conflict', () => {
   assert.deepEqual(r.conflicts, []);
 });
 
-test('both changed differently: conflict keeps all three blocks and shows ours locally', () => {
+test('both changed differently: 默认取远端，本机那版进冲突清单等着取回（D70）', () => {
   const base = doc(ABSORB, ANCHOR);
   const oursLocal = entry('absorb', sense('B1', 'take in', 'Plants absorb water.', true));
   const theirsRemote = ABSORB2;
@@ -67,7 +68,7 @@ test('both changed differently: conflict keeps all three blocks and shows ours l
   assert.equal(r.conflicts[0].base, ABSORB);
   assert.equal(r.conflicts[0].ours, oursLocal);
   assert.equal(r.conflicts[0].theirs, theirsRemote);
-  assert.equal(block(word(r.text, 'absorb')), oursLocal);
+  assert.equal(block(word(r.text, 'absorb')), theirsRemote, '合并结果是远端那一版');
   assert.deepEqual(words(r.text), ['absorb', 'anchor']);
 });
 
@@ -86,12 +87,13 @@ test('ours deleted an untouched word: deleted from the canvas', () => {
   assert.deepEqual(r.changes, { added: 0, removed: 1, changed: 0 });
 });
 
-test('theirs deleted, ours edited: conflict and ours stays', () => {
+test('theirs deleted, ours edited: 照远端删掉，本机那版记在冲突清单里', () => {
   const r = mergeVocab({ base: doc(ABSORB, ANCHOR), ours: doc(ABSORB2, ANCHOR), theirs: doc(ANCHOR) });
   assert.equal(r.conflicts.length, 1);
   assert.equal(r.conflicts[0].theirs, null);
   assert.equal(r.conflicts[0].ours, ABSORB2);
-  assert.equal(block(word(r.text, 'absorb')), ABSORB2);
+  assert.equal(word(r.text, 'absorb'), null, '远端删了就删了，本机那版从备份取回');
+  assert.deepEqual(words(r.text), ['anchor']);
 });
 
 test('ours deleted, theirs edited: conflict and theirs stays', () => {
@@ -131,7 +133,7 @@ test('both added the same word: identical is fine, different is a conflict', () 
   const diff = mergeVocab({ base, ours: doc(ANCHOR, ANGLE), theirs: doc(ANCHOR, other) });
   assert.equal(diff.conflicts.length, 1);
   assert.equal(diff.conflicts[0].base, null);
-  assert.equal(block(word(diff.text, 'angle')), ANGLE);
+  assert.equal(block(word(diff.text, 'angle')), other, '两边各自新建同一个词：留远端那一版');
 });
 
 test('several operations at once land without stepping on each other', () => {
@@ -213,4 +215,58 @@ test('the real vocabulary merges with itself cleanly', () => {
   assert.equal(r.error, undefined);
   assert.equal(r.text, text);
   assert.deepEqual(r.conflicts, []);
+});
+
+// 产出清单（Vocabulary.writing.md，D70）的三方比对：签名 = 档|上次|批注，撞车同样默认取远端。
+const W = (word, level, date, note) => serializeWriting([{ word, level, date, note }]);
+const wsig = (text) =>
+  parseWriting(text)
+    .blocks.map((b) => `${b.word}:${b.level ?? '-'}`)
+    .join(' ');
+
+test('mergeWriting：谁动过听谁的，两边都动才记撞车', () => {
+  const base = W('absorb', 2, '2026-12-01', '配 take in');
+  // 只有本机动了（升到 3 档）
+  const ours = W('absorb', 3, '2026-12-05', '配 take in');
+  const r = mergeWriting({ base, ours, theirs: base });
+  assert.equal(r.error, undefined);
+  assert.equal(wsig(r.text), 'absorb:3');
+  assert.deepEqual(r.conflicts, []);
+  // 只有远动了（批注换了一句）
+  const theirs = W('absorb', 2, '2026-12-01', '改过的批注');
+  const r2 = mergeWriting({ base, ours: base, theirs });
+  assert.match(r2.text, /改过的批注/);
+  assert.deepEqual(r2.conflicts, []);
+  // 两边都动 → 取远端，本机那版进清单
+  const r3 = mergeWriting({ base, ours, theirs });
+  assert.equal(wsig(r3.text), 'absorb:2');
+  assert.equal(r3.conflicts.length, 1);
+  assert.equal(r3.conflicts[0].kind, 'writing');
+  assert.equal(r3.conflicts[0].word, 'absorb');
+  assert.match(r3.conflicts[0].ours, /- 档 3 · 上次 2026-12-05/);
+});
+
+test('mergeWriting：两边各自加的段都留下，删词按远端', () => {
+  const base = W('absorb', 1, null, null);
+  const r = mergeWriting({ base, ours: serializeWriting([{ word: 'absorb', level: 1 }, { word: 'cover', level: 2 }]), theirs: serializeWriting([{ word: 'absorb', level: 1 }, { word: 'anchor', level: 3 }]) });
+  assert.equal(wsig(r.text), 'absorb:1 anchor:3 cover:2');
+  assert.deepEqual(r.conflicts, []);
+  // 远端删了 absorb、本机没动它 → 照删
+  const gone = mergeWriting({ base, ours: base, theirs: '' });
+  assert.equal(gone.text, '');
+  assert.deepEqual(gone.conflicts, []);
+  // 远端删了、本机改了 → 记一笔再删
+  const clash = mergeWriting({ base, ours: W('absorb', 3, '2026-12-06', null), theirs: '' });
+  assert.equal(clash.text, '');
+  assert.equal(clash.conflicts.length, 1);
+});
+
+test('mergeWriting：认不出来的行整份拒合并，段序稳定可往返', () => {
+  const broken = '## absorb\n\n- 档 9 · 上次 2026-12-01\n';
+  assert.equal(mergeWriting({ base: '', ours: broken, theirs: '' }).error.code, 'syncLocalBroken');
+  assert.equal(mergeWriting({ base: '', ours: '', theirs: broken }).error.code, 'syncBadRemote');
+  const text = W('zebra', 2, '2026-12-02', 'note') + '\n' + W('absorb', 1, null, null);
+  const r = mergeWriting({ base: text, ours: text, theirs: text });
+  assert.equal(wsig(r.text), 'absorb:1 zebra:2', '按词头排好，往返不涨内容');
+  assert.equal(mergeWriting({ base: r.text, ours: r.text, theirs: r.text }).text, r.text);
 });

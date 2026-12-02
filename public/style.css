@@ -1619,6 +1619,29 @@ button:disabled {
   background: var(--accent-soft);
 }
 
+/* 已按远端解决的那些（D70）：中性面板，取回那颗按钮挨着自己的词，不整排铺开 */
+.sync-recovered {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.sync-recovered-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sync-recovered-row > span:first-child {
+  flex: 1 1 180px;
+}
+
 /* ---- 提示条 ---- */
 /* 动效词汇表：rise-in 是「新东西出现」的通用一下，fade-in 给就地展开的内容，
    pop-in 给会消失的东西（标签、票框），pulse-soft 只用来标「还在跑」。 */
