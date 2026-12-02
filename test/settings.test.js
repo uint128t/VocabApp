@@ -35,7 +35,7 @@ test('defaults apply when there is no settings file', () => {
     theme: 'auto',
     port: 5317,
     lanAccess: false,
-    prompts: { entry: null, judge: null },
+    prompts: { entry: null, judge: null, produce: null },
     sync: { enabled: false, repo: '', branch: 'main', keyName: '' },
   });
 });
@@ -147,6 +147,7 @@ test('invalid values are rejected and leave the file untouched', () => {
     { extraModels: ['ok', '  '] },
     { extraModels: 'qwen-max' },
     { prompts: { judge: 12 } },
+    { prompts: { produce: 5 } },
     { prompts: { entry: 'x'.repeat(4001) } },
   ];
   for (const patch of cases) {
@@ -169,8 +170,9 @@ test('a partial prompt patch keeps the other overrides', () => {
   const { settings } = setup();
   settings.patch({ prompts: { entry: 'D' } });
   settings.patch({ prompts: { judge: 'J' } });
+  settings.patch({ prompts: { produce: 'P' } });
   const { prompts } = settings.get().settings;
-  assert.deepEqual(prompts, { entry: 'D', judge: 'J' });
+  assert.deepEqual(prompts, { entry: 'D', judge: 'J', produce: 'P' });
 });
 
 test('custom models may carry their own endpoint and key name', () => {
@@ -268,6 +270,6 @@ test('unknown keys in a settings file are ignored, not fatal', () => {
   const out = settings.get();
   assert.equal(out.error, null);
   assert.equal(out.settings.model, 'qwen-max');
-  assert.deepEqual(out.settings.prompts, { entry: 'E', judge: 'J' });
+  assert.deepEqual(out.settings.prompts, { entry: 'E', judge: 'J', produce: null });
   assert.equal('batchSize' in out.settings, false);
 });

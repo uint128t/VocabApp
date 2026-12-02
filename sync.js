@@ -8,6 +8,7 @@ import { applyEdits, parse, planDeleteEntry, planInsertEntry, planSetEntry, sort
 // 只走 GitHub 的 git data API）、编排（createSync，状态文件 + 写盘 + 触发）。
 export const VOCAB_NAME = 'Vocabulary.md';
 export const LOG_NAME = 'Vocabulary.srs.log';
+export const WRITING_NAME = 'Vocabulary.writing.md';
 
 const syncError = (code, message, details) => {
   const e = new Error(message);

@@ -3,7 +3,14 @@ import path from 'node:path';
 
 import { parse } from './vocab.js';
 
-export const AUTO_BACKUP = /^Vocabulary\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z?(?:-\d+)?\.md$/;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const STAMP = '\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z?(?:-\\d+)?\\.md$';
+
+// 自动备份的文件名按「这个词表叫什么」生成：`Vocabulary.md` 存成 `Vocabulary.<时刻>.md`，
+// 产出清单 `Vocabulary.writing.md` 存成 `Vocabulary.writing.<时刻>.md`。两份账各转各的 30 份，
+// 互不吃对方的快照（D70 加了第三个文件，轮转不能串）。
+export const autoBackupFor = (prefix) => new RegExp(`^${escapeRe(prefix)}\\.${STAMP}`);
+export const AUTO_BACKUP = autoBackupFor('Vocabulary');
 
 // maxBackups 管的是自动备份的轮转上限：每次写盘都会把当前内容存一份，攒够 30 份之后
 // 多出来的从最老的开始删。文件名带自定义后缀的不算在内（那是手存的，不该被轮转吃掉）。
@@ -40,18 +47,26 @@ export function createStore({ file, backupDir, maxBackups = 30, fs = realFs }) {
     }
   };
 
+  // 备份名跟着目标文件的姓走：去掉结尾的扩展名就是前缀。两份账各转各的 30 份。
+  const backupPrefix = () => {
+    const f = sourceFile();
+    return path.basename(f, path.extname(f)) || 'Vocabulary';
+  };
+
   const backupName = () => {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    let name = `Vocabulary.${stamp}.md`;
+    const base = `${backupPrefix()}.${stamp}.md`;
+    let name = base;
     for (let n = 2; fs.existsSync(path.join(backupDir, name)); n++) {
-      name = `Vocabulary.${stamp}-${n}.md`;
+      name = `${base.slice(0, -3)}-${n}.md`;
     }
     return name;
   };
 
   const rotate = () => {
     if (!fs.existsSync(backupDir)) return;
-    const auto = fs.readdirSync(backupDir).filter((n) => AUTO_BACKUP.test(n)).sort();
+    const mine = autoBackupFor(backupPrefix());
+    const auto = fs.readdirSync(backupDir).filter((n) => mine.test(n)).sort();
     for (const n of auto.slice(0, Math.max(0, auto.length - maxBackups))) {
       fs.unlinkSync(path.join(backupDir, n));
     }
@@ -81,9 +96,14 @@ export function createStore({ file, backupDir, maxBackups = 30, fs = realFs }) {
   const writeWithBackup = (text) => {
     const abs = target();
     fs.mkdirSync(backupDir, { recursive: true });
-    const backup = backupName();
-    fs.copyFileSync(abs, path.join(backupDir, backup));
-    rotate();
+    // 目标文件还不存在时（产出清单第一次写就是这种）没有旧内容可存，backup 给 null。
+    let backup = null;
+    if (fs.existsSync(abs)) {
+      backup = backupName();
+      fs.copyFileSync(abs, path.join(backupDir, backup));
+      rotate();
+    }
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
     if (hardLinked(abs)) {
       fs.writeFileSync(abs, text, 'utf8');
       return { backup };

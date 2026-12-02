@@ -100,6 +100,8 @@ export const CONTRACTS = {
     'Output ONLY a JSON object with no prose and no code fences. Keys: example. example must be one English sentence of at most 14 words and must end with a period.',
   levels:
     "Output ONLY a JSON object, no prose, no code fences. Keys: levels — one object per numbered sense, each with exactly id and level (id echoes the number; level is exactly one of A1, A2, B1, B2, C1, C2).",
+  produce:
+    'Output ONLY a JSON object, no prose, no code fences. Keys: results — one object per numbered item with exactly id, pass, level, reason, suggestion. id echoes the number, pass is a boolean, level is exactly 1 or 2.',
 };
 
 function entryInstructions() {
@@ -215,6 +217,28 @@ function judgeInstructions(lang) {
       ? 'Write the reason and suggestion in English.'
       : 'Write the reason and suggestion in Chinese (Simplified).';
   return [...JUDGE_RULES, feedback].join(' ');
+}
+
+// 产出判定（D70 ⑤）。它与闭卷判词正好相反：那边明确写着「搭配不自然、词性误用都不算判错理由」，
+// 因为判的是认不认识；这一边偏偏要抓这几样，因为判的是写不写得出来。两件事两把提示词，
+// 各自一次调用，不拿一个 prompt 管两件事。
+const PRODUCE_RULES = [
+  'You check whether a learner can USE one English word in writing, not whether they know what it means.',
+  'Each numbered item gives the word, the sense being practised, and one English sentence the learner wrote.',
+  'pass is true only when that sentence would stand up in an exam essay: the word carries the sense asked about, in its right part of speech, with the collocation and the verb pattern real English uses.',
+  'Fail when the word is missing or merely named; when the collocation is wrong or invented; when the part of speech or transitivity is wrong; when the sentence uses a pattern real English does not take; or when the meaning shown belongs to a different sense.',
+  'Fail when the target word is spelled so differently that it is no longer recognisable. Do not fail over style, wordiness, or a point unrelated to this word.',
+  'level is 2 when pass is true and 1 when it is false. Never output 3 — that grade means the learner used the word in their own writing, which only they can record.',
+  'reason is one short sentence about this sentence. suggestion is at most two short sentences naming the fix: the collocation or pattern that works, plus one short example phrase. Talk about the learner\'s own sentence.',
+  'Every numbered item gets exactly one result row; one bad sentence does not stop the others.',
+];
+
+function produceInstructions(lang) {
+  const feedback =
+    lang === 'en'
+      ? 'Write the reason and suggestion in English.'
+      : 'Write the reason and suggestion in Chinese (Simplified).';
+  return [...PRODUCE_RULES, feedback].join(' ');
 }
 
 // 学习者写的东西一律压成单行再入 prompt：换行会让它伪造出下面那些字段，
@@ -494,6 +518,44 @@ export function createAi({
     return { levels: items.map((_, i) => (got.has(i) ? got.get(i) : null)) };
   }
 
+  // 产出判定：一次一批（周末 6 个词一趟问完，沿用 D37 的「一次一批 + 按编号回显」）。
+  // 编号丢了的那条返回 null，由调用方重新进队列跟着下一批，不当成判错。
+  async function produceEntry(items, { model, lang = 'zh', signal } = {}) {
+    const rows = (Array.isArray(items) ? items : []).filter(
+      (it) => it && typeof it.word === 'string' && it.word.trim() && typeof it.sentence === 'string' && it.sentence.trim(),
+    );
+    if (!rows.length) throw aiError('aiField', '没有可判的产出条目');
+    const ask = (item, i) =>
+      [
+        `${i + 1}. word: ${item.word.trim()}`,
+        `   sense: ${oneLine(typeof item.definition === 'string' ? item.definition : '')}`,
+        item.example ? `   reference sentence: ${oneLine(String(item.example))}` : null,
+        `   learner sentence: ${oneLine(String(item.sentence))}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    const { obj, content } = await askJson(
+      [
+        { role: 'system', content: `${system('produce', produceInstructions(lang))} ${CONTRACTS.produce}` },
+        { role: 'user', content: rows.map(ask).join('\n') },
+      ],
+      { model, maxTokens: MAX_TOKENS, signal },
+    );
+    const text = (v) => (typeof v === 'string' ? v.trim() : '');
+    const got = new Map();
+    const list = obj && typeof obj === 'object' && Array.isArray(obj.results) ? obj.results : [];
+    for (const row of list) {
+      const id = Number(row && row.id);
+      if (!Number.isInteger(id) || id < 1 || id > rows.length || got.has(id)) continue;
+      const ok = row.pass === true || row.pass === 'true';
+      // 工具只能判到 2；3 档是「用进过自己的作文」，只能由人点。
+      const level = ok ? 2 : 1;
+      got.set(id, { pass: ok, level, reason: text(row.reason), suggestion: text(row.suggestion) });
+    }
+    if (!got.size) throw aiError('aiJson', `模型没有返回可用的判定：${String(content).slice(0, 200)}`);
+    return { results: rows.map((r, i) => (got.get(i + 1) ? { word: r.word, sense: r.sense, ...got.get(i + 1) } : null)) };
+  }
+
   async function sensesEntry({ word, current = null, withChinese = false }, { model, signal } = {}) {
     const keepChinese = Boolean(current && ((current.senses || []).some((s2) => s2.chinese) || current.headChinese));
     const wantChinese = withChinese === true || keepChinese;
@@ -536,6 +598,7 @@ export function createAi({
     judgeEntry,
     exampleEntry,
     levelVoteBatch,
+    produceEntry,
     testTarget,
     usage: () => ({ ...usage }),
   };

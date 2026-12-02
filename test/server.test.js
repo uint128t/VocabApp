@@ -9,6 +9,7 @@ import { createStore } from '../store.js';
 import { createStateFile } from '../state-file.js';
 import { createSettings } from '../settings.js';
 import { LOG_NAME, VOCAB_NAME } from '../sync.js';
+import { AUTO_BACKUP } from '../store.js';
 import { fakeGitHub } from './fake-github.js';
 import { parseEnv, loadConfig, readKeysFile } from '../config.js';
 
@@ -99,12 +100,14 @@ async function start(content = FIXTURE, { ai, cefr, env: envOverrides = {}, inte
 
 // 备份目录里有哪几份，测试直接看文件系统：以前这借 GET /api/backups 来查，而那个接口前端
 // 一个调用方都没有——写盘留没留备份，本来用不着走一趟 HTTP 才知道。
+// 认文件用 store.js 那份正则，别用前缀匹配：产出清单的备份叫 Vocabulary.writing.*.md，
+// 前缀一样，混进来会让词表侧的计数凭空多几份（D70）。
 const backupNames = (dir) => {
   const box = path.join(dir, 'backups');
   if (!fs.existsSync(box)) return [];
   return fs
     .readdirSync(box)
-    .filter((n) => n.startsWith('Vocabulary.') && n.endsWith('.md'))
+    .filter((n) => AUTO_BACKUP.test(n))
     .sort();
 };
 

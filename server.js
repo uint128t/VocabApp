@@ -21,7 +21,18 @@ import { createStore } from './store.js';
 import { createStateFile } from './state-file.js';
 import { openInEditor, pickWindowsFile } from './desktop-host.js';
 import { createSession } from './session.js';
-import { createSync, LOG_NAME } from './sync.js';
+import { createSync, LOG_NAME, WRITING_NAME } from './sync.js';
+import { parseLog, replay, dueCards, newPicks, promotions } from './srs.js';
+import {
+  parse as parseWriting,
+  findBlock as findWritingBlock,
+  planSetLevel as planWritingLevel,
+  planSetNote as planWritingNote,
+  applyWritingEdits,
+  dayKind,
+  todayStr,
+  LEVELS as WRITING_LEVELS,
+} from './writing.js';
 import { createAi, CONTRACTS } from './ai.js';
 import { createSettings, DEFAULTS, modelEndpoints } from './settings.js';
 import { createCefr, CEFR_LEVELS } from './cefr.js';
@@ -284,7 +295,7 @@ function serveStatic(name, res) {
 // store / config / settings 由宿主建好传进来（桌面启动块与测试各自建一份），这里只负责路由。
 // internalVocabFile：部署自带的「应用内部词表」——只有移动版沙盒有这个概念（宿主把路径传进来），
 // 设置页据此提供「用回应用内词表」。桌面版是 null，那个入口不出现。
-export function createApp({ store, config, ai, settingsStore, cefr, internalVocabFile = null, syncInit = {} }) {
+export function createApp({ store, config, ai, settingsStore, cefr, internalVocabFile = null, syncInit = {}, clock = () => Date.now() }) {
   const grades = cefr || createCefr({ dataFile: config.cefrFile });
   const sessionRunner = ai
     ? createSession({
@@ -310,8 +321,145 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     ...syncInit,
   });
 
+  // 今日账（D70）：工作日的再认三段与周末的产出段，全部从词表与两份邻居文件现算，一次模型都不调。
+  // 产出清单与词表同目录、同一套备份规矩，但自己一条写队列、自己一份 30 轮转。
+  const NEW_WORDS_PER_DAY = 7;
+  const WORDS_PER_WEEKEND = 6;
+  const GRADES = [1, 2, 3, 4];
+  const dataDir = () => path.dirname(store.target());
+  const readSide = (p) => {
+    try {
+      return fs.readFileSync(p, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const logFile = () => path.join(dataDir(), LOG_NAME);
+  const writingFile = () => path.join(dataDir(), WRITING_NAME);
+  const writingStore = createStore({
+    file: writingFile,
+    backupDir: config.backupDir || path.join(dataDir(), 'backups'),
+    fs,
+  });
+  const byWord = (parsed, word) => parsed.entries.find((e) => e.word.toLowerCase() === String(word).toLowerCase()) || null;
+  // 对外一律用「义项在这条词条里的第几条」做键（与 `word#sense`、planSetSensesChecked 同口径）；
+  // 解析结果里那个 `index` 是文件行号，只属于写盘定位，不能端给界面或日志。
+  const senseViews = (entry) => entry.senses.map((s, i) => ({ sense: i, level: s.level, definition: s.definition, chinese: s.chinese, example: s.example, checked: s.checked }));
+  // 一个词练哪条义项：已勾里挑档位最高的那条（最难的先上），同档取靠前那条。
+  const hardestChecked = (entry) => {
+    let best = -1;
+    entry.senses.forEach((s, i) => {
+      if (!s.checked) return;
+      if (best < 0 || CEFR_LEVELS.indexOf(s.level) > CEFR_LEVELS.indexOf(entry.senses[best].level)) best = i;
+    });
+    return best < 0 ? null : senseViews(entry)[best];
+  };
+
+  function writingBook() {
+    const parsed = parseWriting(readSide(writingFile()));
+    return {
+      ...parsed,
+      gradeOf: (word) => parsed.blocks.find((b) => b.key === String(word).toLowerCase())?.level ?? null,
+    };
+  }
+
+  function todayBook(now = clock()) {
+    const parsed = store.readParsed();
+    if (parsed.errors.length) {
+      throw httpError(500, 'parseErrors', '词表有解析不了的行，先修好再看今日', { errors: parsed.errors.slice(0, 5) });
+    }
+    const { entries } = parsed;
+    const states = replay(parseLog(readSide(logFile())).entries);
+    const rated = new Set(states.keys());
+    const key = (w, s) => `${String(w).toLowerCase()}#${s}`;
+    const isChecked = (w, s) => Boolean(byWord(parsed, w)?.senses[s]?.checked);
+    const day = dayKind(now);
+    const date = todayStr(now);
+    const uncheckedWords = entries.filter((e) => e.senses.some((s) => !s.checked));
+
+    const newWords =
+      day === 'weekday'
+        ? newPicks(uncheckedWords.map((e) => e.word), date, NEW_WORDS_PER_DAY).map((w) => {
+            const e = byWord(parsed, w);
+            return { word: e.word, chapter: e.chapter, senses: senseViews(e).filter((v) => !v.checked) };
+          })
+        : [];
+
+    const due = [];
+    for (const st of dueCards(states, now)) {
+      const e = byWord(parsed, st.w);
+      const view = e ? senseViews(e)[st.s] : null;
+      if (!view || view.checked) continue;
+      due.push({ ...view, word: e.word, chapter: e.chapter, dueAt: st.dueAt, intervalDays: st.intervalDays, lastG: st.lastG, missed: false });
+    }
+    // 漏网：进过复习的词里那些既没评上也没勾上的义项，并进到期段，界面上不另立第四段。
+    for (const e of entries) {
+      const views = senseViews(e);
+      if (!views.some((v) => rated.has(key(e.word, v.sense)))) continue;
+      for (const v of views) {
+        if (v.checked || rated.has(key(e.word, v.sense))) continue;
+        due.push({ ...v, word: e.word, chapter: e.chapter, dueAt: null, intervalDays: 0, lastG: 0, missed: true });
+      }
+    }
+
+    const promote = [];
+    for (const st of promotions(states, isChecked)) {
+      const e = byWord(parsed, st.w);
+      const view = e ? senseViews(e)[st.s] : null;
+      if (!view || view.checked) continue;
+      promote.push({ ...view, word: e.word, chapter: e.chapter, intervalDays: st.intervalDays });
+    }
+
+    const writing = writingBook();
+    const items = [];
+    if (day === 'weekend') {
+      const cands = entries.filter((e) => writing.gradeOf(e.word) !== 3 && hardestChecked(e)).map((e) => e.word);
+      for (const w of newPicks(cands, date, WORDS_PER_WEEKEND)) {
+        const e = byWord(parsed, w);
+        items.push({ ...hardestChecked(e), word: e.word, chapter: e.chapter, writing: writing.gradeOf(e.word) });
+      }
+    }
+
+    return {
+      day,
+      date,
+      counts: { newWords: newWords.length, due: due.length, promotions: promote.length, writing: items.length },
+      pool: uncheckedWords.length,
+      newWords,
+      due,
+      promotions: promote,
+      writing: {
+        items,
+        blocks: writing.blocks.map((b) => ({ word: b.word, level: b.level, date: b.date, note: b.note })),
+        errors: writing.errors.length,
+      },
+    };
+  }
+
+  // 日志只追加：id 由写入方现编，同步按 id 取并集，两台设备撞车的概率可以忽略。
+  const logId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+  // 判对了就把档位落到 2——工具只写 1 与 2，3 档是「用进过自己的作文」，只有人手点得出（D70）。
+  const setWritingLevels = (words) =>
+    writingStore.enqueue(() => {
+      let cur = readSide(writingFile());
+      let changed = 0;
+      for (const w of words) {
+        const plan = planWritingLevel(cur, w, 2, todayStr(clock()));
+        if (plan.error || plan.noop) continue;
+        cur = applyWritingEdits(cur, plan.edits);
+        changed += 1;
+      }
+      if (!changed) return { changed: 0, backup: null };
+      const { backup } = writingStore.writeWithBackup(cur);
+      return { changed, backup };
+    });
+
   const getRoutes = {
+    '/api/today': () => ({ status: 200, body: todayBook() }),
+
     '/api/entries': () => ({ status: 200, body: readEntries(store) }),
+
 
     '/api/settings': (req) => {
       const { settings: s, error } = settingsStore.get();
@@ -321,7 +469,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
         body: {
           settings: s,
           settingsError: error,
-          contracts: { entry: CONTRACTS.entry, judge: CONTRACTS.judge },
+          contracts: { entry: CONTRACTS.entry, judge: CONTRACTS.judge, produce: CONTRACTS.produce },
           models: modelList(),
           keyNames: Object.keys(keys),
           // 前端按平台收功能：「打开配置文件」只有 Windows 有（notepad），密钥值管理只在移动版有（keysFile）；
@@ -866,6 +1014,124 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
     '/api/session/commit': (req) => sessionCall(req, () => sessionRunner.commit()),
 
     '/api/session/abort': (req) => sessionCall(req, () => sessionRunner.abort()),
+
+    // 四键自评：往日志追加一行，然后回下一张该见的卡——按下去就得立刻见到东西（D33 的教训）。
+    '/api/srs/rate': async (req) => {
+      const body = await readJson(req);
+      const word = readWord(body);
+      const sense = body.sense;
+      if (!Number.isInteger(sense) || sense < 0) throw httpError(400, 'badSense', 'sense 必须是非负整数');
+      if (!GRADES.includes(body.grade)) throw httpError(400, 'badGrade', 'grade 只能是 1/2/3/4');
+      const parsed = store.readParsed();
+      const entry = byWord(parsed, word);
+      if (!entry || !entry.senses[sense]) throw httpError(404, 'senseNotFound', `词表里没有 ${word} 的第 ${sense + 1} 条义项`);
+      await sync.appendLog({ id: logId(), ts: Date.now(), w: entry.word, s: sense, g: body.grade });
+      const book = todayBook();
+      return { status: 200, body: { ok: true, day: book.day, card: book.due[0] || null, counts: book.counts } };
+    },
+
+    // 可标记掌握：一次写盘一份备份（D15 的老规矩，逐条写会攒出几十份备份且没法回看）。
+    '/api/srs/promote': async (req) => {
+      const body = await readJson(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) throw httpError(400, 'emptyPromotions', '要标记的清单是空的');
+      const grouped = new Map();
+      for (const it of items) {
+        const word = readWord({ word: it?.word });
+        const sense = it?.sense;
+        if (!Number.isInteger(sense) || sense < 0) throw httpError(400, 'badSense', 'sense 必须是非负整数');
+        const key = word.toLowerCase();
+        if (!grouped.has(key)) grouped.set(key, { word, senses: [] });
+        grouped.get(key).senses.push(sense);
+      }
+      return store.enqueue(() => {
+        const text = store.readFile();
+        const edits = [];
+        const failed = [];
+        let changed = 0;
+        for (const { word, senses } of grouped.values()) {
+          const plan = planSetSensesChecked(text, word, senses.map((index) => ({ index, checked: true })));
+          if (plan.error) {
+            failed.push({ word, reason: plan.error.code });
+            continue;
+          }
+          if (plan.noop) continue;
+          edits.push(...plan.edits);
+          changed += senses.length;
+        }
+        if (!edits.length) return { status: 200, body: { changed, failed, backup: null, today: todayBook() } };
+        const { backup } = store.writeWithBackup(applyEdits(text, edits));
+        return { status: 200, body: { changed, failed, backup, today: todayBook() } };
+      });
+    },
+
+    // 周末产出：一次一批送判（D70 ⑤），写对了的那几个词顺手把档位落到 2。
+    '/api/writing/judge': async (req, _url, signal) => {
+      if (!ai) throw httpError(503, 'aiUnavailable', '服务端未配置模型');
+      const body = await readJson(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) throw httpError(400, 'badItems', 'items 必须是非空数组');
+      const parsed = store.readParsed();
+      const rows = [];
+      for (const it of items) {
+        const word = readWord({ word: it?.word });
+        const entry = byWord(parsed, word);
+        const sense = Number.isInteger(it?.sense) && it.sense >= 0 ? it.sense : 0;
+        const s = entry?.senses?.[sense] || entry?.senses?.[0];
+        if (!s) throw httpError(404, 'senseNotFound', `词表里没有 ${word}`);
+        const sentence = typeof it.sentence === 'string' ? it.sentence.trim() : '';
+        if (!sentence) throw httpError(400, 'badSentence', '每个词都要交一句英文');
+        rows.push({ word: entry.word, sense, sentence, definition: s.definition, example: s.example });
+      }
+      const lang = body.lang === 'en' ? 'en' : currentSettings().lang === 'en' ? 'en' : 'zh';
+      const { results } = await ai.produceEntry(rows, { model: body.model, lang, signal });
+      const judged = results.map((r, i) => (r ? r : { word: rows[i].word, sense: rows[i].sense, pass: false, level: null, reason: '', suggestion: '', unparsed: true }));
+      const winners = judged.filter((r) => r.pass).map((r) => r.word);
+      const wrote = winners.length ? await setWritingLevels(winners) : { changed: 0, backup: null };
+      return { status: 200, body: { results: judged, changed: wrote.changed, backup: wrote.backup, usage: ai.usage() } };
+    },
+
+    // 档位与批注各改各的：批注归人，工具走到这儿也只是把那一行换成你给的文本。
+    '/api/writing/set': async (req) => {
+      const body = await readJson(req);
+      const word = readWord(body);
+      if (body.level === undefined && body.note === undefined) throw httpError(400, 'badWriting', 'level 与 note 至少给一个');
+      if (body.level !== undefined && !WRITING_LEVELS.includes(body.level)) throw httpError(400, 'badLevel', '档位只能是 1/2/3');
+      if (body.note !== undefined && typeof body.note !== 'string') throw httpError(400, 'badNote', '批注必须是字符串');
+      return writingStore.enqueue(() => {
+        const text = readSide(writingFile());
+        let cur = text;
+        let changed = 0;
+        let block = null;
+        if (body.level !== undefined) {
+          const plan = planWritingLevel(cur, word, body.level, todayStr(clock()));
+          if (plan.error) throw httpError(400, plan.error.code, plan.error.message, plan.error.details);
+          if (!plan.noop) {
+            cur = applyWritingEdits(cur, plan.edits);
+            changed += 1;
+          }
+          block = plan.block || null;
+        }
+        if (body.note !== undefined) {
+          const plan = planWritingNote(cur, word, body.note);
+          if (plan.error) throw httpError(400, plan.error.code, plan.error.message, plan.error.details);
+          if (!plan.noop) {
+            cur = applyWritingEdits(cur, plan.edits);
+            changed += 1;
+          }
+        }
+        if (!changed) {
+          const b = findWritingBlock(parseWriting(cur || text), word);
+          return { status: 200, body: { ok: true, block: b, backup: null } };
+        }
+        const { backup } = writingStore.writeWithBackup(cur);
+        const after = parseWriting(cur);
+        if (after.errors.length) {
+          throw httpError(500, 'writingBroken', '写完之后产出清单读不过了', { errors: after.errors.slice(0, 5) });
+        }
+        return { status: 200, body: { ok: true, block: findWritingBlock(after, word), backup } };
+      });
+    },
 
     '/api/settings': async (req) => {
       const body = await readJson(req);

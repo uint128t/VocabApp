@@ -6,15 +6,15 @@ export const DEFAULTS = {
   theme: 'auto',
   port: 5317,
   lanAccess: false,
-  prompts: { entry: null, judge: null },
-  // 双端同步（D68）：远端是一个 GitHub 仓库，只放词表与复习日志两个文件。repo 形如 owner/name，
+  prompts: { entry: null, judge: null, produce: null },
+  // 双端同步（D68）：远端是一个 GitHub 仓库，只放词表、复习日志与产出清单三个文件。repo 形如 owner/name，
   // keyName 指向一把有该仓库 Contents 读写权限的密钥（桌面写在 .env，手机在设置页里加）。
   sync: { enabled: false, repo: '', branch: 'main', keyName: '' },
 };
 
 const THEMES = new Set(['auto', 'light', 'dark']);
 const LANGS = new Set(['zh', 'en']);
-const PROMPT_KEYS = ['entry', 'judge'];
+const PROMPT_KEYS = ['entry', 'judge', 'produce'];
 const PROMPT_MAX = 4000;
 // 监听端口的合法区间：设置页的数字框、启动块的读回、移动版的兜底都按这一处判。
 const PORT_RANGE = [1024, 65535];

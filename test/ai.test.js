@@ -746,3 +746,67 @@ test('testTarget surfaces upstream errors with the response body', async () => {
   );
   assert.equal(calls.length, 1);
 });
+
+// D70 ⑤：产出判定与闭卷判词是两把提示词，判的事正好相反。
+test('产出判定按编号回显，工具最多判到 2 档', async () => {
+  const { ai, calls } = harness({
+    responses: [
+      ok(
+        JSON.stringify({
+          results: [
+            { id: 2, pass: true, level: 3, reason: '  这句站得住  ', suggestion: '可以试试 crumble under pressure' },
+            { id: 1, pass: 'false', level: 1, reason: '搭配不对', suggestion: '' },
+            { id: 9, pass: true, level: 2, reason: '越界编号该扔', suggestion: '' },
+          ],
+        }),
+      ),
+    ],
+  });
+  const { results } = await ai.produceEntry([
+    { word: 'absorb', sense: 0, sentence: 'He absorbed  to\nrun.', definition: 'take in' },
+    { word: 'crumble', sense: 1, sentence: 'The wall crumbled.', definition: 'break into small pieces', example: 'The wall crumbled.' },
+  ]);
+  assert.deepEqual(results.map((r) => [r.word, r.sense, r.pass, r.level]), [['absorb', 0, false, 1], ['crumble', 1, true, 2]]);
+  assert.equal(results[1].reason, '这句站得住');
+  assert.equal(results[1].suggestion, '可以试试 crumble under pressure');
+  const sys = systemOf(calls);
+  assert.match(sys, /would stand up in an exam essay/);
+  assert.match(sys, /Never output 3/);
+  assert.ok(sys.endsWith(CONTRACTS.produce), 'JSON 契约永远追加在最后');
+  const asked = calls[0].init.body;
+  assert.match(asked, /learner sentence: He absorbed to run\./, '换行压成单行，防止伪造字段');
+  assert.match(asked, /reference sentence: The wall crumbled\./);
+  assert.ok(!/reference sentence: $/.test(asked), '没给表内例句就不摆这一行');
+});
+
+test('产出判定跟随反馈语言，且能被设置页那把提示词覆盖', async () => {
+  const en = harness({ responses: [ok('{"results":[{"id":1,"pass":true,"level":2,"reason":"fine","suggestion":""}]}')] });
+  await en.ai.produceEntry([{ word: 'absorb', sentence: 'Plants absorb water.' }], { lang: 'en' });
+  assert.match(systemOf(en.calls), /in English/);
+  const zh = harness({ responses: [ok('{"results":[{"id":1,"pass":true,"level":2,"reason":"行","suggestion":""}]}')] });
+  await zh.ai.produceEntry([{ word: 'absorb', sentence: 'Plants absorb water.' }]);
+  assert.match(systemOf(zh.calls), /Chinese \(Simplified\)/);
+  const custom = harness({ prompts: { produce: 'ONLY MY RULES' }, responses: [ok('{"results":[{"id":1,"pass":false,"level":1,"reason":"x","suggestion":""}]}')] });
+  await custom.ai.produceEntry([{ word: 'absorb', sentence: 'x' }]);
+  assert.ok(systemOf(custom.calls).startsWith('ONLY MY RULES'));
+});
+
+test('产出判定：没有可判条目直接拒，整批认不出来算模型失败', async () => {
+  const empty = harness({ responses: [] });
+  await assert.rejects(empty.ai.produceEntry([]), (e) => e.code === 'aiField');
+  await assert.rejects(empty.ai.produceEntry([{ word: '', sentence: 'x' }]), (e) => e.code === 'aiField');
+  const junk = harness({ responses: [ok('{"results":[{"id":42,"pass":true,"level":2}]}')] });
+  await assert.rejects(junk.ai.produceEntry([{ word: 'absorb', sentence: 'x' }]), (e) => e.code === 'aiJson');
+});
+
+test('产出判定不重复编同一批：模型漏答的那条交回 null，由调用方重排', async () => {
+  const { ai } = harness({
+    responses: [ok('{"results":[{"id":1,"pass":true,"level":2,"reason":"ok","suggestion":""}]}')],
+  });
+  const { results } = await ai.produceEntry([
+    { word: 'absorb', sentence: 'Plants absorb water.' },
+    { word: 'crumble', sentence: 'The wall crumbled.' },
+    { word: 'diligence', sentence: 'She showed diligence.' },
+  ]);
+  assert.deepEqual(results.map((r) => r && r.word), ['absorb', null, null]);
+});
