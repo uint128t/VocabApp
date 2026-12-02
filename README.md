@@ -20,21 +20,20 @@
 
 手工维护累在两处：每个新词都得自己想英英释义、例句和难度；「背过了」又全凭自我感觉，没有可检验的标准。这两处外包给 AI 之后，markdown 仍要当唯一数据源，于是既不引数据库，也不留平行副本。你在 Obsidian 里手改和工具写盘得能同时存在，整套设计的取舍都从这一条推出来。
 
-### 1.2 五个面板
+### 1.2 四个面板
 
 | 面板 | 做什么 |
 |---|---|
 | **加词** | 输入单词（逗号或换行批量）→ 逐张草稿卡（义项列表，四项都可改）→ 单条「写入」或「写入全部」 |
 | **词表** | 全表 + 两套统计 + 筛选；平时行内直接勾选义项，条目右下角可「考这个词」就地问答（释义与可选例句都判，判定不写盘，通过的义项旁有一颗勾选按钮）；打开「复选模式」后可选多个词统一标记掌握状态、重构或重定档位 |
-| **学习** | 随机抽若干「还有义项没掌握」的词（部分掌握 + 不掌握；滑块或数字框定数量，默认 10）：先逐个把整词的义项与例句摊开看一遍（一次只出一个词），看完再闭卷逐个写英文释义（例句可选），最后出清单勾选通过的义项 |
-| **复习** | 随机抽若干「掌握过一些」的词（部分掌握 + 完全掌握；滑块或数字框定数量，默认 30），直接闭卷逐个写英文释义（例句可选），最后出清单取消没通过的义项 |
-| **设置** | 模型（全平级）、两套提示词覆盖与恢复默认、反馈语言、主题、词表文件路径、双端同步（开关 / 仓库 / 分支 / 密钥 / 测试连接） |
+| **今日** | 内容按星期变（D70）。**工作日**三段：`新词 7` → `到期复习 N` → `可标记掌握 M`，每张卡四键自评（重来 / 困难 / 一般 / 轻松），不调模型；新词按日期做种子、从「还有义项没勾上」的词里确定性抽 7 个，两台设备同日算出同一批。**周末**一段：不抽新词、不催到期，练 6 个词的产出（看中文写英文句子，AI 按书面搭配·词性·句式严判），另有一张「今天写作要带的词」清单，一键复制进改稿对话 |
+| **设置** | 模型（全平级）、三套提示词覆盖与恢复默认、反馈语言、主题、词表文件路径、双端同步（开关 / 仓库 / 分支 / 密钥 / 测试连接） |
 
-面板之外，顶栏右上角还有一枚同步芯片（D68）：平时只显状态，点开是浮层，看上次同步时间与冲突清单。它不算一个面板，因为它没有自己的内容区，只把「同步这件事现在怎么样」挂在任何页面都看得见的位置。
+面板之外，顶栏右上角还有一枚同步芯片（D68）：平时只显状态，点开是浮层，看上次同步时间、这一轮按远端解决了哪几处，以及护栏拦下来时要拍板的那批撞车。它不算一个面板，因为它没有自己的内容区，只把「同步这件事现在怎么样」挂在任何页面都看得见的位置。
 
 ### 1.3 非目标
 
-统计报表与账号体系不在范围内。双端同步已落地（D68、§4.10），间隔重复与每日提醒已立项（§7.4，未开工）。Obsidian 里手改这条路会一直留着——同步把这条路的改动当本地/远端的一侧正常合并，不做特殊处理。
+统计报表与账号体系不在范围内。间隔重复（§7.4 ①、D70）与双端同步（D68、§4.10）已落地，每日提醒定了口径还没开工（§7.4 ③）。听力和口语不在这里：那是别的材料（课文朗读、听力播放器）的活，本工具只管你自己攒的词表与它两边的产出。Obsidian 里手改这条路会一直留着——同步把这条路的改动当本地/远端的一侧正常合并，不做特殊处理。
 
 ---
 
@@ -68,13 +67,14 @@
 - **释义**：英文，小写开头，末尾不加句号，不超过 8 个词，一行只装一个意思。多义就多开一行，不用 `;` 串。释义里不能出现 ` - `（那会破坏义项行的分段），也不能为空。
 - **例句**：不超过 14 个词，日常真实语境，句末带句号（实际落在 7–10 词）。必须用到**词头本身**的屈折形态：`absorbed`、`mows`、`clichés` 都行，但 `admissible` 不能拿 `inadmissible` 充数。
 - **词头**：一个词一条词条，不同词性写成它的多条义项。词组里的替位成分写 `...`，如 `take ... for granted`。
-- **中文**：默认不写；需要时作为该义项的最后一段（`- 吸收`）。
+- **中文**：默认不写；需要时夹在释义与例句之间（`  - [ ] #B1 - 释义 - 吸收 - Example sentence.`）——**例句永远是最后一段**，解析器靠「最后一段是例句」定位，写反了中文会被当例句读走。
 - **分隔符**：段间固定 ` - `（ASCII 连字符，两侧各一个空格）。义项行的勾选框与 `#档位` 之间是一个空格。
 
 ### 2.4 勾选语义：状态只写在义项行上（D22 / 2026-09-29 改版）
 
 - 每条义项行自带勾选框。`  - [ ] #B1 - …` 是未掌握，`  - [x] #B1 - …` 是已掌握。主行不带框，也就不存在什么「整词的框」需要同步。
-- 词级的掌握状态是**推导出来的**，分三档：一条义项都没勾是**不掌握**，全勾上才是**完全掌握**，中间那档是**部分掌握**。统计、词表里的标签与「完全掌握 / 部分掌握 / 不掌握」筛选都读这个推导值，所以处处一致。两个抽词池也从它推：复习要「掌握过一些」的（部分掌握 + 完全掌握），学习要「还有义项没掌握」的（部分掌握 + 不掌握）——部分掌握两边都进。
+- 词级的掌握状态是**推导出来的**，分三档：一条义项都没勾是**不掌握**，全勾上才是**完全掌握**，中间那档是**部分掌握**。统计、词表里的标签与「完全掌握 / 部分掌握 / 不掌握」筛选都读这个推导值，所以处处一致。
+- 勾选只回答**认不认识**这一件事（D70）。会不会用是另一份账，写在 `Vocabulary.writing.md` 里（§2.8），词表不掺和；「今日」的新词池因此就是「还有义项没勾上」的词（不掌握 + 部分掌握），不按 CEFR 档位筛——不会的词哪怕很简单也值得记一笔。
 - 没有义项行的条目无处写状态，勾选会被拒（`noSenses`）。先去「编辑」里补一条义项。
 - 每个词独立勾选，近义词、同根词之间不要求一致，工具也不去成对同步。
 
@@ -99,9 +99,29 @@
 - **链接感知**（2026-09-29 加，2026-09-30 随路径搬进设置去掉镜像）：设置里那个路径可能就是别的编辑器或系统放的一个链接，写的时候要区别对待：
   - **软链**：写前先 `realpath` 解析到真身，否则改名会把链接换成普通文件。真身被别的编辑器「写临时文件再改名」保存时，软链指向路径，会自动看到新内容，不必修。
   - **硬链**（`nlink > 1`）：不能用「写临时文件再改名」，因为改名只换掉一个名字，另一个名字留在旧 inode 上，两边内容会悄悄分叉。这种情况改成原处覆盖写。
-  - 单测覆盖了这两种写模式。原先还有一套「工具目录里放一份镜像 + 断链时双向对齐」的兜底，随路径搬进设置一起去掉了：路径只有一个来源，就不存在两边分叉。
+  - 单测覆盖了这两种写模式：路径只有一个来源，就不存在两边分叉。
 - **写入串行**：进程内单队列，杜绝并发写坏文件。
 - **主行多出来的段只认最后一段**：`- word - a - b` 这种（旧同义词链的残留）会把 `b` 当释义，编辑一次就被改写成规范形式。工具不为这类写法做任何特殊处理。
+
+### 2.8 `Vocabulary.writing.md`：会不会用
+
+词表旁边那份文件，只回答「这个词你能不能写出来」。它跟词表一样是纯 markdown、一样进同步（§4.10）、一样能在 Obsidian 里手改，但**不进词表本体**——那会给 1003 条义项各行其是的现状添一层耦合（D70）。
+
+```markdown
+## absorb
+- 档 2 · 上次 2026-12-05
+- 批注：absorb information、absorb the shock 都行，别写 absorb to do
+
+## crumble
+- 档 1 · 上次 2026-12-06
+```
+
+- **一条词头一段**：`## 词头` 起头，紧跟着挂档位行与批注行；段与段之间空一行。词头与词表同口径（原样大小写，不带章节）。
+- **档位行** `- 档 N · 上次 YYYY-MM-DD`，`N` 是 1–3：1 = 认识，给中文或首字母提示能补出搭配；2 = 给词能独立写进搭配与词性都对的句子；3 = 真在自己的作文里用过。这一行归工具写，且**只在档位变化时写**（每次点一下就写会把 `backups/` 那 30 份一天滚光）。练过的词才进文件，没练过的不占位。
+- **批注行** `- 批注：…` 只有你写。工具从不覆盖、从不删除，也不解析内容——它是笔记，不是数据。
+- **档 3 只能人手点**：工具无从知道你有没有把 absorb 用进读后续写。这一条同时划出工具写区与人写区的边界，两边不会互相吃掉。
+- **只认这一种写法**：没有 `## 词头` 的行、`N` 越界、同一个词头出现两次，一律按语法错误处理，读取时拒绝，不猜。
+- 词表里删掉的词，这里的段落原样留着——它是历史账本，不牵动词表，也不自动清理（删除是人的事）。
 
 ---
 
@@ -190,6 +210,7 @@
 | D67 | 提示词原则化重写：删尽逐词特例、不强制单词、义项去重靠造句测试 | 用户三条：「删除所有的特例 但是可以在提示词里面给一些例子」「不一定要求是用一个单词……如果难以表达或者近义词比较难的可以使用多一点单词」「尽量优化提示词解决义项重复的问题」。**重写 `ENTRY_RULES`**：① **删尽历轮攒下的逐词失败补丁**——lounge/laze/lobby、satisfaction→pleasure / indeed→really / scatter→spread / iron→press、dreary/come up with、a blow of、fierce/harsh/indeed/lookout 那串清单全部移除；只留示范原则的少量例子（crumble/satisfaction 并、mole/antique/sharp 拆、hands and feet 真单位）。测试加反向断言钉死这些补丁词不再出现在提示词里。② **不强制单词**：释义规则改成「一个简单词在明显更易懂时最好，但别硬压成一个词——难表达、或单词同义比词头更难时写朴素短语」，长度以「准确且好懂的前提下尽量短」为准。③ **义项去重给可操作的造句测试**：「能造出一句话让词在两可之间解释，那两条就是一个义项——并掉、用一句简单措辞写出共同核心，别拿 and/or 把候选拼起来」，并档规则与收尾自检各强调一次；堆叠规则扩成「别用 and/or/逗号连接两个独立描述或备选同义词，and 只留在真单位里」。**实测**（表外新词，提示词无针对它们的特例）：deepseek 的 gloomy 三次两次并成两条且 and 堆叠消失（`sad without hope` / `having little hope`）、lounge 干净回到 `room with comfortable seating` + `rest in a relaxed position`、angry/begin 并一条；sharp/mole/antique/gear/smart 的真多义全保留（smart 连动词「刺痛」义都认出了）。**残留是模型方差不是规则缺口**：gloomy 偶仍拆悲观第三条、glm 仍写 `dark and depressing`、qwen 长提示词偶撞 90s——再收提示词收益递减，机械闸与人工终审兜底不变。**APK 1.1.6**（versionCode 8，`aapt2 dump badging` 实测读回）随这轮交付：包内 `assets/public/nodejs/ai.js` 核对到造句测试与「do not force a single word」，补丁词仅在注释里、提示词正文零残留。**验证**：246/246。 |
 | D68 | 双端同步落地：GitHub 私有仓库当远端，词头级三方合并，顶栏芯片 | §7.4 段② 立项（2026-11-26）后的实现。**选型已定所以不再论证**：远端只有一个 GitHub 私有仓库（根目录两份文件），本地不建 `.git`，项目继续零依赖——isomorphic-git 会变第一个 npm 依赖并拖进 APK 构建链，且它没有内容级三方合并。**三层**：`mergeEntries` 按词头三方比对（画布 = 远端文本，本地改动用 `planSetEntry`/`planInsertEntry`/`planDeleteEntry` 逐条回放，不走全量序列化守 D4，锚点在滚动文本上现算守 D57，非词条行的增删由 `carryStray` 按原锚点搬回）；传输层只用 GitHub 的 git data API 四步（blob → tree → commit → 更新 ref，`force:false`，422 判成 `syncRace` 重拉重合）；编排层 single-flight，合并结果在 `store.enqueue` 里做 CAS 写，期间本地被改就抛 `syncLocalChanged` 就地重算（远端数据已到手，不再发请求），整体 ≤3 轮，状态落 `.state/sync.json`。**触发**：启动 3 秒后一次、每条 POST 后比指纹并排 8 秒防抖、进程活着每 20 秒兜外部编辑（Obsidian 手改）、手机 `visibilitychange` 用 keepalive fetch 推一次；失败退避 1 分 → 5 分 → 15 分 → 之后每小时。**界面**：顶栏芯片六态（已同步 / 待同步 / 同步中 / N 处冲突 / 失败 / 要先定一次）+ 绝对定位浮层，冲突逐词复用迁移那套 diff（`diffView` 从 migrate.js 提到 core.js），按词选保留本机或采用远端；设置页新增「双端同步」分组，「测试连接」拿表单现值测，不必先保存。**首轮验出三个 bug**：① `first:'merge'`（逐词比对）误把远端当 base，会把远端独占的词再删一遍——base 改成空对象；② 手动同步的响应里 `running` 恒为 true（在飞标记摘晚一步），芯片停在「同步中」——改成先摘标记再组装状态；③ 前端在 `lastApplied` 变化后不重读词表，拉下来的内容要刷新才见——`absorb()` 补一次 reload。**真机验证**：headless Edge + CDP 驱动，沙盒服务 5318 配 `syncInit.fetchImpl` 把 `api.github.com` 改写到本机假远端 5399（`test/fake-github.js` 抽成共享夹具，`tools/` 下的一次性脚手架用完移进回收区）；跑通首推、勾选自动推、远端独占词合并并提示「拉下了远端的改动，词表已重读」、双侧同改出冲突 → 「采用远端」后两边收敛、首次同步的三选一闸、测试连接的成功与失败文案、390×844 无横滚。**APK 1.1.7**（versionCode 9，`aapt2 dump badging` 读回，包内核对到 `assets/public/nodejs/sync.js` 与两处修复）。**真机面**：AVD `vocab37` 装好后 `adb forward tcp:5401 tcp:5317` 读应用内服务，并 CDP 驱动应用 WebView——411px 宽下设置页「双端同步」分组五样齐全且横滚为 0；填一把假密钥打开同步再跑一轮，`lastResult:'error'` + `syncUnauthorized`「GitHub 拒绝了这把密钥（401）」，即**内嵌 Node 真的连上了 api.github.com 并走完 TLS**（这是桌面端一直验不到的那段），芯片转「失败」、浮层 x=6 w=383、错误行可读、`running:false`。**仍未验**：接真仓库的成功推送（要用户的 PAT）；电脑端接真实仓库同样需用户在控制台建好细粒度 PAT 再填设置页。**验证**：284/284。 |
 | D69 | 同步自查轮：退避真正生效、切后台那次不再看脏标记 | 用户：「做完看看功能上还有没有那里值得优化 不是很激进的也自己做掉」。**四处改动**：① **失败退避原先只记 `attempts` 不生效**——20 秒那一趟失败后照旧一直敲 GitHub。现在按 `attempts` 走 1 分 → 5 分 → 15 分 → 每小时，只管**自动轮次**：20 秒那一趟在窗口里直接跳过，手动「立即同步」永远照发；密钥不对 / 仓库不存在 / 额度用完这三类重试也救不回来，改词触发的那一趟同样按住。成功一轮 `attempts` 归零（原先只加不减，等于一次抽风之后永久变慢）。② **`stop()` 漏了启动那一趟**：定时器是局部变量，关掉之后 3 秒那轮仍会发。③ **读本机词表失败（文件被挪走、没权限）原先把裸 `ENOENT` 端给用户**，现在收进 `syncLocalBroken`，错误矩阵与退避判据都按同步码走。④ **切后台的 keepalive 推送原先要求 `status.dirty`**——那是最多 15 秒前刷的，「刚勾完词就切走」时它恰恰还写着 false，判错就把这次保命推送省掉了；改成只看同步开没开，没脏也只多花一个读 ref 的请求。**顺带清掉两处**：`mergeLog(base, ours, theirs)` 的 `base` 没人用（日志只追加，本就没有共同祖先这一说）→ 签名收成 `mergeLog(ours, theirs)`；浮层里给 `hasToken` 加的那行提示是**死分支**——`settings.json` 每次读都重校验，密钥被删会让整份设置退回默认值（芯片直接消失），到不了「开着同步但读不到钥匙」这一态，于是删掉。**验证**：退避用注入的假时钟测（窗口内按住、窗口外恢复、手动不受管、成功归零），`nextTry` 落在状态里、浮层写「约 N 分后自己再试一轮」；`adb forward tcp:5401 tcp:5317` 在模拟器上跑真 api.github.com——假密钥拿到真 401（内嵌 Node 连得上并走完 TLS），退避到 15 分钟窗口时按 HOME 收起应用，`lastSync` 立刻前进，证④生效。**APK 1.1.8**（versionCode 10，`aapt2 dump badging` 读回，包内核对到三处前端改动）。**浏览器巡检**：无头 Edge 驱动 5319 沙盒（ai 换成桩，不发真实请求），五个面板在 1280 与 390 两种宽度下切换均无横滚、零页面异常；顺带补上 D65 一直没在浏览器里验过的那两处——草稿卡与重构预览里，指向 C1 词头的那条出红字、指向 A2 的那条不出，位置正落在对应义项行下面。**一次偶发失败**：整套并发跑见过 1 次 fail（名字没抓到，30 轮单测 + 12 轮整套 + 4 轮满载没复现）；写死 `sleep` 的定时器断言改成 `until()` 轮询到条件成立，把时序从断言里拿掉。**验证**：288/288。 |
+| D70 | 词汇分两条流：工作日只管再认，产出挪到周末，另存一份 markdown | 用户问「考虑我个人情况，功能上还有没有值得调整的」，逐条拍板落地。**背景**：自述词汇量 7800–8500、记单词轻松、口语还行，瓶颈专指**书面产出**（高考 140+，改稿口径 B2+/C1−）。**① 分工**：「今日」面板按星期变内容——周一到周五只有再认（7 个新词 + 到期 + 可标记掌握，四键自评、零 AI），周六周日不抽新词、不催到期，只练 6 个词的产出。通知因此每天一条，文案跟着星期走。**放弃的**：把产出做成每张卡的闸（自评与判定一复杂，词是练精了，记词速率掉得多——这是他亲口的权衡）；按 CEFR 筛掉简单词（「不会的单词即便很简单也值得记住」，池子就是「有未勾义项的词」）；学习与今日并排两个面板。**② 产出 3 档**：1 认识，给中文或首字母提示能补出搭配；2 给词能独立写进搭配与词性都对的句子；3 真在自己的作文里用过。档 1↔2 由工具在周末判定时写，**档 3 只能人手点**——工具无从知道他用没用在作文里，这一条顺手定下工具写区与人写区的边界。**③ 存哪**：产出状态进词表旁边的 `Vocabulary.writing.md`（同步仓库第三个文件，按词头分块，复用 `mergeVocab` 的词头级三方比对），**复习日志不设产出轨**——同一件事实只许活在一处，Obsidian 里改得动、不开软件也看得境。**放弃的**：只存 JSONL（看不见，与「不用软件的时候也能看」相反）；写进词表义项行的可选段（要给 1003 条存量回填，还把两种时间尺度的事实挤在同一行）。强制使用清单只在 app 内可见、复制进剪贴板，**不落盘不留痕**。**④ 冲突默认取远端**：不再有「有冲突就不推」这个阻塞态，一轮里远端赢；本地被顶掉的那版本来就落在 `backups/`（覆盖写走 `store.writeWithBackup`），浮层按词列出「已按远端解决」并给一键取回，状态里只记词与备份名，不复制全文。**放弃的**：把日志拆成单独的 commit 先推（不阻塞了就没必要）；逐词裁决当常态（一卡就是几天，评分跟着一起积压）。**护栏**：一轮被判「远端覆盖 / 远端删除」超过 min(20 词, 本机词数的 10%) 就不自动取，退回确认一次——挡的是某台设备推上一份被截断但仍能解析的词表，把另一台的真身刷成半截，这种 `syncBadRemote` 看不出来。**⑤ 通知零保活**：排程交给系统的闹钟，登记完进程就可以死，「每次打开补排未来 7 天 + 一条循环兜底」；不申请 `SCHEDULE_EXACT_ALARM`、不要自启动、不进电池白名单（`setExactAndAllowWhileIdle` 能穿透打盹模式，白名单管的是网络同步那类）。代价写清：重启后厂商 ROM 可能清掉排程，靠下次打开补排。D68 那个 `keepalive` 是同步用的，与通知无关。**⑥ 负载实测**（真表 633 条未勾义项、每词均 1.39 条，跳过周末）：7 词/工作日 ×12 周，自评 75% 轻松时中位 20 张/天、峰值 44；低分占一半时中位 27、峰值 75；给到 15 词/工作日中位 37、峰值 92——所以定 7。峰值都落在周一：到期是日历驱动的，跳过周末必让周一堆一下，这是这条安排的既定代价。**⑦ 旧的学习/复习面板整块下线**，`.state/session.json` 随之作废。 |
 
 ### 3.1 为什么最小单位是义项
 
@@ -218,7 +239,7 @@
 
 ```
 浏览器 (127.0.0.1:5317)
-  public/index.html · public/style.css         五面板 UI，无框架、无路由、无构建
+  public/index.html · public/style.css         四面板 UI，无框架、无路由、无构建
   public/app.js                               入口：装配下面这些模块，再读一次数据后启动
   public/js/core.js                           基础层：$ / api / toast / report / deliverFile / state / 面板切换 / inChunks（√n 滚动并发，可中止）/ overflows·fitRow·fitChrome（防横滚）
   public/js/level-card.js                     定档依据方块：逐步查表命中 + AI 的几次回答 + 综合（可展开，加词与词表共用）
@@ -226,12 +247,10 @@
   public/js/vocab-list.js                     词表：统计·列表·就地编辑·复选·考这个词·只看短语
   public/js/batch-panels.js                   AI 批量面板：重构 / 档位复判 / 批量标记（选中集合与刷新回调由 vocab-list 注入）
   public/js/add-words.js                      加词：粘贴 → 出卡 → 写入
-  public/js/session-ui.js                     学习与复习共用：看词卡·答题卡·结算清单·判定反馈
-  public/js/learn-panel.js                    学习：先看后考两段
-  public/js/review-panel.js                   复习：抽完直接考
+  public/js/today-panel.js                    今日：工作日三段再认（新词·到期·可标记掌握，四键自评）+ 周末产出段与强制使用清单
   public/js/settings-panel.js                 设置与主题
   public/js/migrate.js                        设备迁移：导出设备包 / 导入并逐项比对 / 提交
-  public/js/sync-ui.js                        顶栏同步芯片与浮层：状态、立即同步、首次三选一、逐词拍板冲突
+  public/js/sync-ui.js                        顶栏同步芯片与浮层：状态、立即同步、首次三选一、撞车拍板与按词取回
         │ fetch JSON
         ▼
 server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入队列（末尾是 CLI 启动块）
@@ -241,19 +260,20 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
    ├── desktop-host.js 桌面外壳：记事本打开配置文件 · Windows 原生文件选取框（只有 Windows 分支）
    ├── config.js    .env 解析（密钥、备份/设置/状态/CEFR 路径；词表路径与端口都不归它管）
    ├── settings.js  运行期偏好：DEFAULTS / createSettings（白名单校验；端口与局域网访问也在这里，D44）
-   ├── ai.js        网络层：chat / sensesEntry / judgeEntry（含闭卷点评的两道闸）/ exampleEntry / levelVoteBatch / testTarget
+   ├── ai.js        网络层：chat / sensesEntry / judgeEntry（含闭卷点评的两道闸）/ exampleEntry / levelVoteBatch / produceEntry / testTarget
    ├── cefr.js      CEFR 查表：createCefr → lookup / trace / describe（内部：createIndex / parseQuery / familyCandidates / sourceLabel）
-   ├── session.js   学习/复习轮次状态机：mode / phase / queue / records · 三次机会 · 结算清单 · 一次写盘
+   ├── srs.js       复习调度的纯核心：日志解析与回放 · 四档间隔 · 到期判定 · 每日新词确定性抽取 · 可标记掌握（D70）
+   ├── writing.js   产出清单层：`Vocabulary.writing.md` 的 parse / serialize / planSetLevel / planSetNote（同样外科手术式改段落，批注行不碰）
    ├── sync.js      双端同步：三方合并（mergeVocab / mergeLog）· GitHub git data 传输 · 编排与状态（D68）
    └── dirname.js   `import.meta.dirname` 垫片（内嵌内核是 Node 18）
         │
         ▼
-   Vocabulary.md + Vocabulary.srs.log + .state/{session,sync}.json + settings.json + data/cefr.json → OpenAI 兼容 /chat/completions、GitHub git data API
+   Vocabulary.md + Vocabulary.srs.log + Vocabulary.writing.md + .state/sync.json + settings.json + data/cefr.json → OpenAI 兼容 /chat/completions、GitHub git data API
 ```
 
-依赖是单向的：`server → {ai, session, cefr, settings, sync} → {vocab, store}`。`vocab.js` 不 import 任何模块、不读文件、不碰网络，这是它能被纯字符串单测覆盖的前提，改动它必须只靠单测验证。`config.js` 只解析环境与路径，不碰业务；`store.js` 管「怎么安全地读写那一个文件」，只在启动自检时读一次内容；`state-file.js` 与 `desktop-host.js` 都只有 `server.js` 一个调用方——前者抽走 JSON 落盘，后者抽走「只有桌面才有」的两件事，移动版拷代码时带上它们即可，运行期不会被走到。`sync.js` 是这一棵树里唯一碰网络的另一条出口（GitHub 的 git data API），它只用 `vocab.js` 的 plan 函数与 `store.js` 的队列，合并那三段是纯函数、能被假远端整份喂出来。
+依赖是单向的：`server → {ai, srs, writing, cefr, settings, sync} → {vocab, store}`。`srs.js` 与 `writing.js` 都不碰文件也不碰网络：前者只把日志回放成调度，后者只做那份 markdown 的解析与逐段写入计划，读写盘一律归 `server.js`——两层的输出在任何设备上都得算出同一个结果，这是它们能被纯函数单测整份覆盖的前提。`vocab.js` 不 import 任何模块、不读文件、不碰网络，这是它能被纯字符串单测覆盖的前提，改动它必须只靠单测验证。`config.js` 只解析环境与路径，不碰业务；`store.js` 管「怎么安全地读写那一个文件」，只在启动自检时读一次内容；`state-file.js` 与 `desktop-host.js` 都只有 `server.js` 一个调用方——前者抽走 JSON 落盘，后者抽走「只有桌面才有」的两件事，移动版拷代码时带上它们即可，运行期不会被走到。`sync.js` 是这一棵树里唯一碰网络的另一条出口（GitHub 的 git data API），它只用 `vocab.js` 的 plan 函数与 `store.js` 的队列，合并那三段是纯函数、能被假远端整份喂出来。
 
-前端没有环，但不是一条直线：`app.js` 装配五个面板模块，面板之间还有几条回头边——`add-words` 与 `session-ui` 写盘后都要调 `vocab-list` 的 `loadEntries()` 刷新列表，加词完成后定位那个词走同模块的 `locateWord()`。反过来 `settings-panel` 不 import 任何面板模块：需要面板配合的两件事（改了词表路径重读列表、保存设置后让两个轮次面板对一遍）由 `app.js` 用回调接进去；它只碰两个非面板模块——`migrate.js`（设备迁移那块归它初始化）与 `sync-ui.js`（保存完设置顺手把顶栏芯片对一遍，不用等下一轮轮询）。面板模块各自认领自己的 DOM（`addEventListener` 写在模块里，`app.js` 只负责 import 与启动），数据刷新统一走 `vocab-list.js` 的 `loadEntries()`，跨面板的共享状态只有 `core.js` 的 `state`（当前词表）与 `prefs`（反馈语言这类现读现用的偏好，设置面板落盘时顺手写它）。词表的 `selected` 与 `selectionMode` 是 `vocab-list.js` 私有的，别的面板改掌握状态一律回头调 `loadEntries()`，不直接碰它。档位常量 `CEFR`、下拉与状态文案 `LABELS`、面板标题 `PANEL_TITLE` 都只有 `core.js` 一份，前端任何地方都从这里取。批量那三块（重构 / 复判 / 批量标记）在 `batch-panels.js`：vocab-list 通过 `initBatchPanels` 把 `selected` / `syncSelection` / `loadEntries` 交进去，批量锁归 batch-panels 所有，vocab-list 只经 `locksState()` 读。
+前端没有环，但不是一条直线：`app.js` 装配四个面板模块，面板之间还有几条回头边——`add-words` 与 `today-panel` 写盘后都要调 `vocab-list` 的 `loadEntries()` 刷新列表，加词完成后定位那个词走同模块的 `locateWord()`。反过来 `settings-panel` 不 import 任何面板模块：需要面板配合的两件事（改了词表路径重读列表、保存设置后让今日面板重新对一遍账）由 `app.js` 用回调接进去；它只碰两个非面板模块——`migrate.js`（设备迁移那块归它初始化）与 `sync-ui.js`（保存完设置顺手把顶栏芯片对一遍，不用等下一轮轮询）。面板模块各自认领自己的 DOM（`addEventListener` 写在模块里，`app.js` 只负责 import 与启动），数据刷新统一走 `vocab-list.js` 的 `loadEntries()`，跨面板的共享状态只有 `core.js` 的 `state`（当前词表）与 `prefs`（反馈语言这类现读现用的偏好，设置面板落盘时顺手写它）。词表的 `selected` 与 `selectionMode` 是 `vocab-list.js` 私有的，别的面板改掌握状态一律回头调 `loadEntries()`，不直接碰它。档位常量 `CEFR`、下拉与状态文案 `LABELS`、面板标题 `PANEL_TITLE` 都只有 `core.js` 一份，前端任何地方都从这里取。批量那三块（重构 / 复判 / 批量标记）在 `batch-panels.js`：vocab-list 通过 `initBatchPanels` 把 `selected` / `syncSelection` / `loadEntries` 交进去，批量锁归 batch-panels 所有，vocab-list 只经 `locksState()` 读。
 
 数据侧另有非运行期资产：`tools/build-cefr-data.mjs` 把 `data/sources/` 的原始清单编译成 `data/cefr.json`（随代码提交，便于复现）；`tools/vocab-edits/` 是批量改词的工作台（导出 → AI 审查 → 机器校验 → 终审 → `planSetEntry` 写盘的完整方法论与脚本，`check.mjs` 单跑机械合规三类（释义撞表内词头那一类按 D65 的 ≤B1 口径判），见其 README，D56、D63、D65）；`tools/lint-imports.mjs` 扫未用导入；`tools/cdp-eval.mjs` 是模拟器 WebView 的调试口执行器；`backups/` 存历史快照。
 
@@ -283,23 +303,27 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 ### 4.3 store.js / config.js / settings.js
 
 - **store.js**：`target()`、`readFile()`、`readParsed()`（读 + 解析，按文件大小/mtime/inode 缓存，外部编辑自动失效）、`writeWithBackup(text)`、`enqueue(fn)`（串行队列）、`selfCheck()`。启动时校验词表存在可写，并做一次 `parse` 自检；失败就拒绝启动并打印错误行号。
-- **state-file.js**：`createStateFile({file, fs})` → `read()` / `write(value)`，原子 JSON 落盘（临时文件 + 改名）。设置（`settings.json`）、轮次进度（`.state/session.json`）、密钥（`keys.json`）这类小状态都走它；词表本体走 `store.js`，那边要备份、轮转、认链接，是另一套规矩。
+- **state-file.js**：`createStateFile({file, fs})` → `read()` / `write(value)`，原子 JSON 落盘（临时文件 + 改名）。设置（`settings.json`）、同步状态（`.state/sync.json`）、密钥（`keys.json`）这类小状态都走它；词表本体走 `store.js`，那边要备份、轮转、认链接，是另一套规矩。
 - **desktop-host.js**：`openInEditor(file)`（记事本打开配置文件）与 `pickWindowsFile()`（PowerShell 原生文件选取框）。两者都只在 Windows 分支被路由调到，前端要靠 `/api/settings` 的 `platform` 与 `local` 才亮出对应按钮。
 - **config.js**：`loadConfig()` → `{dir, envFile, keysFile, readKeys, cefrFile, backupDir, settingsFile, stateDir}`；`keysFile` 是 getter，`readKeys()` 每次现读。密钥**只**来自 `VOCAB_KEY_*` 与 `keys.json`；可覆盖的路径类环境变量见 §5。词表路径不在这里，它在设置里（D26）；端口也不在这里，同样在设置里（D44）。`keys.json` 的位置由 `VOCAB_KEYS_FILE` 指定（D45），没指定时项目目录里存在同名文件就自动认出它——桌面版从设备包导入密钥正是落到这里，`.env` 本体始终一个字节不动（D16）。
-- **settings.js**：`DEFAULTS = {vocabFile:null, model:null, extraModels:[], lang:'zh', theme:'auto', port:5317, lanAccess:false, prompts:{entry:null, judge:null}, sync:{enabled:false, repo:'', branch:'main', keyName:''}}`。`createSettings({stateFile, keyNames})` 给 `get()` / `patch(changes)`：`patch()` 做白名单校验，非法值报 `400 badSettings`（`vocabFile` 给空串或空白一律驳回，它是必填；`null` 是「还没设置」这个合法状态；`port` 收 1024–65535 的整数，`lanAccess` 只收布尔），文件损坏或读不懂时 `get()` 回 `{settings: DEFAULTS, error: {code: 'settingsUnreadable', …}}`、原文件一个字不动（响应里那个字段叫 `settingsError`），读回来的设置永远先与 `DEFAULTS` 合并再返回。端口的唯一判据是 `resolvePort(value, fallback)`（合法区间 `PORT_RANGE` 是它自己的模块常量），设置页校验、启动块读回、移动版兜底都调它。`normalizeModel` 要求 `name`、http(s) 的 `baseUrl`、`keyName`（必须对应现有密钥名，`keyNames` 可传取值函数供移动版运行期现读），可选 `extra`（JSON 对象，≤2000 字符）。提示词键只有 `entry` 与 `judge`，空串等于恢复默认，不认识的键直接忽略。`modelEndpoints({settings, keys})` 把模型映射成调用目标。`port` 与 `lanAccess` 决定服务的监听端口与地址（D44），由 server.js 的启动块在启动时读一次，保存后重启才生效。
+- **settings.js**：`DEFAULTS = {vocabFile:null, model:null, extraModels:[], lang:'zh', theme:'auto', port:5317, lanAccess:false, prompts:{entry:null, judge:null}, sync:{enabled:false, repo:'', branch:'main', keyName:''}}`。`createSettings({stateFile, keyNames})` 给 `get()` / `patch(changes)`：`patch()` 做白名单校验，非法值报 `400 badSettings`（`vocabFile` 给空串或空白一律驳回，它是必填；`null` 是「还没设置」这个合法状态；`port` 收 1024–65535 的整数，`lanAccess` 只收布尔），文件损坏或读不懂时 `get()` 回 `{settings: DEFAULTS, error: {code: 'settingsUnreadable', …}}`、原文件一个字不动（响应里那个字段叫 `settingsError`），读回来的设置永远先与 `DEFAULTS` 合并再返回。端口的唯一判据是 `resolvePort(value, fallback)`（合法区间 `PORT_RANGE` 是它自己的模块常量），设置页校验、启动块读回、移动版兜底都调它。`normalizeModel` 要求 `name`、http(s) 的 `baseUrl`、`keyName`（必须对应现有密钥名，`keyNames` 可传取值函数供移动版运行期现读），可选 `extra`（JSON 对象，≤2000 字符）。提示词键只有 `entry`、`judge` 与 `produce`（D70 新加的那路产出判定），空串等于恢复默认，不认识的键直接忽略。`modelEndpoints({settings, keys})` 把模型映射成调用目标。`port` 与 `lanAccess` 决定服务的监听端口与地址（D44），由 server.js 的启动块在启动时读一次，保存后重启才生效。
 
-### 4.4 session.js（学习 / 复习轮次）
+### 4.4 srs.js 与 writing.js（今日的两种账）
 
-- 一轮只有两种模式：`mode: 'learn'` 抽「还有义项没掌握」的词（部分掌握 + 不掌握），`mode: 'review'` 抽「掌握过一些」的词（部分掌握 + 完全掌握），**抽几个由滑块的 `count` 决定**（没给就用 `DEFAULT_COUNT`：学习 10、复习 30；1–500 之外的整数一律 `400 badCount`）。**抽词按词级**：一个词能否进池只看整词掌握状态，抽中后它**全部**义项都进队列，所以队列里不存在「本轮不考」的义项。池子不足就少抽几个，一个都没有时报 `400 emptyScope`。没有范围筛选，池子只由模式决定——部分掌握的词两个池子都进。
-- 学习模式分两段：`phase: 'study'` 时一次只交回一个词（`study: {index, total, word, chapter, senses[]}`，每条义项带档位、释义、例句、中文与 `checked`），看词段只推进游标，不判分也不写盘；`POST /api/session/study/next` 推到底自动转 `phase: 'test'`。复习模式没有看词段，开局就在 `test`。
-- 队列是**词级**的：`queue: [{word, senses:[…]}]`，洗牌之后一个词只出现一次；`records` 仍用 `word#sense` 做键。状态文件只认 `version: 4`，读到别的一律当作没有进行中的轮次；中途被删的词留在队列里，轮到它时被直接跨过去。
-- 测试段里 `current()` 交回一整张卡：`{word, chapter, senses[], open, done, index, total, maxAttempts}`。每个义项是 `{sense, level, example, checked, result, via, reason, suggestion, attempts, attemptsLeft}`；`reason` 是闭卷代码、`suggestion` 是过了闸的点评（可能为空），两者都跟着 `attempts[]` 落盘——判完那一刻前端会重渲染一次，不落盘就永远看不到点评。卡片**永远不暴露表内释义**。
-- 每条义项最多 3 次机会。交卡时逐条处理：给了释义的调模型判（例句可选，填了参与 pass），**留空的直接记「不会」**（不花模型调用），已经判出来的义项不再重复判。上游半路报错时把已判出来的先落盘再抛出，重交不会重复花钱。
-- 闭卷判定的敏感词取**整词全部义项的释义与中文**：一张卡上几条义项同时在考，点评泄露隔壁义项一样是泄密。
-- 界面上那颗「不会」按钮走 `skip`，把单条义项直接记成不会，同样不花模型调用。
-- 一整张卡判完了才允许翻页（`advance`，还有义项悬着时 `409 sensesPending`）。翻页不自动：卡片留在原地，让你先看完每一条的反馈。
-- 结算 `preview` 出「将勾选 / 将取消 / 跳过」清单（每项带 `word`、`sense`、`level`），按词聚合后一次 `planSetSensesChecked` 写盘、一份备份。**方向由模式定**：`learn` 只把**通过**的义项列为「将勾选」（判过但没通过的那条本来就没勾，不动它），`review` 只把没通过的列为「将取消」，这样学习时那些早就勾上的义项不会被误取消。中途被删的词按 `wordNotFound` 跳过，不卡写盘。
-- 可暂停（`paused`，之后作答、推进看词与结算一律 409，直到继续；看词段也能停下再接着看）、可放弃（词表零改动）、可强制重开。
+**再认调度（`srs.js`，D70）**——一行一个 JSON 的只追加日志 `{ id, ts, w, s, g }`（`s` 是义项序号，`g` 是四键自评 1–4），全部计算都是纯函数：
+
+- `parseLog(text)` → `{entries, invalid}`：认不出的行进 `invalid`，原样留在文件末尾、不参与调度。
+- `replay(entries)` → `Map`，键是 `小写词头#义项`，值含 `intervalDays / streak / dueAt / lastG / rated`。间隔：重来 → 10 分钟后再见并清空连击；首评 困难 1 天 / 一般 3 天 / 轻松 7 天；连评按 ×1.2 / ×2.2 / ×2.8，困难有 1 天下限。**同一份日志在任何设备、任何时间回放，算出同一个调度**——两台机器不必互相通信的前提就在这。
+- `dueCards(states, now)` 取 `dueAt ≤ now`，欠得最久的先还。
+- `newPicks(pool, dateStr, k)`：日期做种子（FNV-1a + mulberry32）从池子里确定性抽 `k` 个，池子先按排序键排好，结果与传入词序无关；池子不足就全给。工作日 `k = 7`，**周末不抽新词**。池子 = 还有义项没勾上的词，不按 CEFR 档位筛。
+- `promotions(states, isChecked)` 交出「间隔 ≥ 30 天、最近一次至少一般、而且还没勾上」的义项，界面一键批量勾 `[x]`。它只看再认——`[x]` 的语义就是「你认定认识这个词」，会不会用另有一本账。
+- 整条链路不调模型、零 token。
+
+**产出账（`writing.js`）**——`Vocabulary.writing.md` 的纯字符串层（格式见 §2.8）：
+
+- `parse(text)` → `{blocks, errors}`，`blocks` 每项是 `{word, level, date, note, lineStart, lineEnd, raw}`；`serialize(blocks)` 反向出一份规范文本。没有 `## 词头` 的散行、`档 N` 越界、同词重复都记进 `errors`，读写接口一律拒绝。
+- `planSetLevel(text, word, level, dateStr)` 与 `planSetNote(text, word, note)` 返回逐段 `Edit`，交 `applyEdits` 落盘，与词表同一套外科手术式手法：不认识的行原样保留，段落不存在时按排序键插进该在的位置。档位只在真的要变时写盘——每次点一下就写会把 `backups/` 那 30 份一天滚光。
+- 档 3 由界面那颗按钮点出来（工具判不出你有没有把词用进作文），`note` 归人写、工具从不覆盖也从不解析内容。
 
 ### 4.5 cefr.js（查表，D18；定档本身自 D30 起由三票决定）
 
@@ -314,8 +338,8 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 ### 4.6 ai.js（网络层与契约）
 
 - `chat(messages, {model, maxTokens, signal})` → 文本。统一走 `POST {所选模型的 baseUrl}/chat/completions`；模型必须出现在 `settings.json` 的 `extraModels` 里，否则报 `aiConfig` 并点名是哪个模型；`baseUrl` 末尾误带 `/chat/completions` 会被剥掉。`Authorization: Bearer` 用该模型 `keyName` 对应的 `VOCAB_KEY_*`。body 里**默认不发任何思考参数**（D55 撤了 D39/D40 的全局禁用）：思考开不开、开多大，由各模型 `extra` 里的顶层 `reasoning_effort` 说话（deepseek `max`、qwen `xhigh`、智谱 `max`，见 §5）；`extra` 写别的键就是原样进 body，**写 `null` 表示「这个模型别带这个字段」**（会拒绝未知参数的端点就靠这个）。不发 `temperature`：推理型模型不认。超时 90s，失败重试 2 次（退避 1s/3s），**仅**对网络错误与 5xx/429 重试，4xx 不重试。**上游返回空内容也算可重试**（`aiEmpty`）：`content` 是空串多半是一次坏生成，推理段吃光预算或网关抽风都有可能，报错文案里带上 `finish_reason` 与用量，下次一眼能看出是哪一种。
-- `signal` 是「终止」用的（D32）：给了它就与 90s 超时并成一个（`AbortSignal.any`），中止时抛 `aiAborted` 且**不重试**——那是调用方的意思，不是上游故障。`sensesEntry`（①）与 `levelVoteBatch`（④）接受并透传它；判定与例句生成不收，那两个是单次调用，没有批量入口。
-- `parseJsonTolerant`：剥代码围栏、取首个平衡的 `{...}`、单元素数组拆包。解析不出来就报错，不猜。要 JSON 的那三处（`sensesEntry` / `judgeEntry` / `exampleEntry`）在解析失败时**再要一次**，并把原始内容打到服务窗口（`[ai]` 开头）：一次坏生成不值得记成判定失败，留一行日志下次就不用靠猜。
+- `signal` 是「终止」用的（D32）：给了它就与 90s 超时并成一个（`AbortSignal.any`），中止时抛 `aiAborted` 且**不重试**——那是调用方的意思，不是上游故障。`sensesEntry`（①）、`levelVoteBatch`（④）与 `produceEntry`（⑤）接受并透传它；判定与例句生成不收，那两个是单次调用，没有批量入口。
+- `parseJsonTolerant`：剥代码围栏、取首个平衡的 `{...}`、单元素数组拆包。解析不出来就报错，不猜。要 JSON 的那四处（`sensesEntry` / `judgeEntry` / `exampleEntry` / `produceEntry`）在解析失败时**再要一次**，并把原始内容打到服务窗口（`[ai]` 开头）：一次坏生成不值得记成判定失败，留一行日志下次就不用靠猜。
 
 **① 补齐义项 `sensesEntry({word, current, withChinese}, {model, signal})`（草稿与重构共用；档位不由它定，见 D30）**
 
@@ -350,7 +374,16 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 - **不发 `temperature`**：推理型模型不认这个参数（发过去也是被忽略），三票之间的差异本来就不靠它（D35）。**`max_tokens` 用 `ai.js` 里那个 `MAX_TOKENS`（131000）**：输出本来只有一个档位，但预算实际是给推理段的——200 时实测 `finish_reason=length`、`content` 空，整张票作废（D31），给到上限后不再出现（D34）。
 - 措辞不可覆盖：设置页那两把提示词（`entry` / `judge`）管不到它。返回值归一化成六档之一，非法值返回 `null`，由服务端按空票处理。
 
-**⑤ 连通性检测 `testTarget({baseUrl, apiKey, model, extra})`** → `{ok, model, baseUrl, latencyMs}`，设置页「测试连通」用。
+**⑤ 产出判定 `produceEntry({word, userSentence, stored}, {model, lang, signal})`** → `{pass, level, reason, suggestion}`（D70）
+
+只在周末的产出段用，与 ② 判定是**两把独立的提示词**（`produce`），因为要判的事正好相反：② 明确写着语法小错、搭配不自然、词性误用都不算判错理由（那是「认不认识」的口径），⑤ 恰恰要抓这三样——它回答的是「你能不能把它写进一句站得住的话里」。
+
+- 输入给用户写的那句英文 + 该义项在表里的释义与例句（产出段是开卷的：先看见词和意思，所以要泄密闸门在这条路上没有意义）。
+- 输出 `pass` 之外再给一个 `level`（1–3）：写对搭配与词性 → 至少 2；句子跑题、词根本没用上、或搭配/词性错 → 1。服务端把越界值归一，认不出来就报错，不猜。
+- `reason` 走自由文本（这条不是闭卷），`suggestion` 点名该怎么搭、缺了什么，界面上跟 `level` 一起回填进 `Vocabulary.writing.md` 的档位行。
+- 一批一次送（周末 6 个词一次问完，沿用 D37 那套「一次一批 + 按编号回显」），坏的那几条重新进队列跟着下一批。
+
+**⑥ 连通性检测 `testTarget({baseUrl, apiKey, model, extra})`** → `{ok, model, baseUrl, latencyMs}`，设置页「测试连通」用。
 
 ### 4.7 本地 HTTP API
 
@@ -378,16 +411,11 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | `POST /api/level/plan` | `{words:[…]}` | `{items:[{word,chapter,checked,referenceLevels,trace,covered,senses[]}], missing[]}`；**不调模型**，只出清单；`covered` 是该词在参考词表里的条目数（`levels + related`），为 0 表示当初的档位是纯 AI 自判、界面默认勾上；词表里查不到的词进 `missing` |
 | `POST /api/level/vote` | `{targets:[{word, sense?, definition?, example?}], model?}` | `{results:[{word,sense,from,level,votes[],valid,agree,mean,referenceLevels,trace}]}`；**一次判一批**（D37），每条跑三遍取平均；某条三票都不合法时它自己 `level: null`、`valid: 0`（不连累同批别的条目）。**每个目标两种形态**：给了 `definition` 就是草稿卡上那条还没写进词表的义项（`sense`/`from` 为 `null`），否则按 `sense` 序号取词表里的那条。一条义项**并行问三次**（每次都带上该词的参考档位），六档折成 0–5 取平均再四舍五入回档，`.5` 向上；空票（网络失败 / 坏 JSON / 非法档位）不进平均，一张有效票都没有时报 `502` 并把真实失败原因端上去；客户端一断开，这三次还没回来的调用一并中止（D32） |
 | `POST /api/level/commit` | `{items:[{word,senses[],checked?}]}` | `{changed,failed[],backup}`；与 `refactor/commit` 同一条写盘路径（一次写盘一份备份），只是队名不同，界面上是「重定档位」 |
-| `GET /api/session` | — | `{state,current,preview,study}`；没有进行中的轮次时 `state/current/preview` 皆为 `null`；`state` 带 `mode` 与 `phase`，学习模式的看词段另有 `study: {index,total,word,chapter,senses[]}` |
-| `POST /api/session/start` | `{mode:'learn'\|'review', count?, model?, lang?, force?}` | `{state,current,study}`；`mode` 非法时 `400 badMode`；`count` 不是 1–500 的整数时 `400 badCount`（不给就用该模式的默认值）；池子里一个词都没有时 `400 emptyScope`；已有进度需 `force` |
-| `POST /api/session/study/next` | `{}` | `{ok,study,phase,current}`；推进看词游标，推到底自动转测试段；复习模式或已在测试段时 `409` |
-| `POST /api/session/answer` | `{word, answers:[{sense, definition, example?}]}` | `{word, results:[{sense,pass,reason,suggestion,resolved,via,attemptsLeft}], done, open, nextWord}`；`reason` 是闭卷代码，`suggestion` 是过闸后的点评（可能为空），两者都跟着 `attempts[]` 落盘；例句可选，填了参与 pass；没给释义的义项按「不会」记，那条的 `via` 是 `none`，仍未判完的义项不返回表内释义 |
-| `POST /api/session/skip` | `{word, sense}` | `{word,sense,resolved:'fail',via:'skip',reason:null,done,open,nextWord}`；界面上就是「不会」，不花模型调用。`reason` 只装闭卷那套理由码，这条没调模型就没有码，固定文案由前端按 `via` 出 |
-| `POST /api/session/next` | `{}` | `{ok,cursor,finished,current}`；卡上还有义项没判完时 `409 sensesPending` |
-| `POST /api/session/reveal` | `{word}` | `{word, senses:[{sense,level,result,via,reason,suggestion,attempts,definition,chinese,example}]}`；只给已判完的义项，一条都没判完时 `409 nothingResolved`，词表里没这个词 `404` |
-| `POST /api/session/pause` `…/resume` `…/abort` | `{}` | 暂停保留全部进度；暂停后作答、推进看词与结算 `409 sessionPaused`；放弃不改词表 |
-| `POST /api/session/lang` | `{lang}` | `{ok,lang}`；即时改本轮反馈语言并落盘 |
-| `POST /api/session/preview` `…/commit` | — / `{}` | 清单 `{add[],remove[],unchanged,skipped[],total}` / 结算结果 `{changed,backup,state,…}`，`add/remove` 每项是 `{word,sense,level}`；清单方向由本轮的 `mode` 决定 |
+| `GET /api/today` | — | 一份今日账（D70）：`{day:'weekday'\|'weekend', newWords:[{word,chapter,senses[]}], due:[{word,sense,level,definition,example,dueAt,intervalDays,lastG}], promotions:[{word,sense,intervalDays}], writing:{items:[{word,sense,level,definition,example,chinese}],blocks:[…]}}`。`newWords` 按日期确定性抽 7 个词（周末抽 0 个），池子 = 还有义项没勾上的词，抽中后它的**未勾义项全进队列**；`due` = 到期的 + 进过复习却从没评上过也没勾上的漏网义项（合成一段，界面上不另立第四段）；`promotions` 由日志回放算出；`writing.items` 只在周末给出（档 <3 且再认已勾的词里抽 6 个）。全程只读、不调模型 |
+| `POST /api/srs/rate` | `{word, sense, grade}` | `{ok, due, card}`；`grade` 不在 1–4 → `400 badGrade`；词表里没这条义项 → `404 senseNotFound`。往 `Vocabulary.srs.log` 追加一行（走 store 队列，与同步的整文件写互斥），顺手回下一张到期卡，界面上按下去立刻见到它。POST 的 `touch()` 排一次防抖同步 |
+| `POST /api/srs/promote` | `{items:[{word,sense}]}` | `{changed,backup,stats}`；一次写盘一份备份，把间隔够久的义项批量勾 `[x]`；清单为空 → `400 emptyPromotions`；词表里查不到的项进 `failed`，不卡写盘 |
+| `POST /api/writing/judge` | `{items:[{word, sense, sentence}], model?}` | `{results:[{word,pass,level,reason,suggestion}],usage}`；周末产出段专用，一次一批（D70 ⑤）。判定走 `produceEntry`，与闭卷判词是两把提示词；写对的顺带把档位落到 2 |
+| `POST /api/writing/set` | `{word, level?, note?}` | `{ok,block,backup}`；只改给的那一项：`level` 越界 → `400 badLevel`，`note` 归人写、工具从不覆盖别人的批注。档位没变时不写盘（`backup:null`） |
 | `GET/POST /api/settings` | 任意设置子集 | 两边都回同一份 `{settings,settingsError,contracts,models,keyNames,platform,local,keysFile,vocabFileError,internalVocabFile,hasKey}`；非法值 `400 badSettings`。`vocabFile` 给空串或空白 `400 badSettings`，指向的文件不存在 `400 badVocabFile`（存下来的是绝对路径）；`vocabFileError` 说的是「当前那个路径现在读不读得开」；`internalVocabFile` 是部署自带的应用内部词表（移动版沙盒那份，桌面版 `null`）；`local` 是回环判定，决定「浏览…」这类只能在本机用的按钮 |
 | `GET /api/vocab/export` | — | 整表原文（`text/markdown` + 附件头），移动版把词表带出应用的正道（手机上由桥页取这一份再弹系统分享，D50） |
 | `POST /api/vocab/import` | `{text}` | 先解析后写盘：解析不过 `400 parseErrors` 拒收，写盘留备份 |
@@ -400,14 +428,14 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | `POST /api/migrate/commit` | `{vocabText?,settings?,keys?}` | 按用户在冲突面板里拍板的结果写盘，**先密钥后设置**（模型候选的密钥名要能对上同一包里带来的密钥）；词表替换留备份、坏文件拒收 |
 | `POST /api/open-config` | `{which:'env'\|'settings'}` | `{ok,file}`；用系统编辑器打开配置文件（不改内容） |
 | `POST /api/test-model` | `{model?, baseUrl?, keyName, extra?}` | `{ok,model,baseUrl,latencyMs}`；密钥名不存在 `400 badKeyName` |
-| `GET /api/sync` | — | 同步状态：`{enabled,repo,branch,keyName,hasToken,head,lastSync,lastApplied,lastResult,lastError,nextTry,conflicts,dirty,localOk,running}`（D68，见 §4.10） |
-| `POST /api/sync/run` | `{first?:'remote'\|'local'\|'merge'}` | 跑一轮同步，**回的就是上面那份状态**；失败不抛，收在 `lastResult:'error'` 与 `lastError` 里（芯片要显示上一次的结果）。`first` 只在首次同步用；给了别的值 `400 badFirst`；同步没开时 `lastResult` 为空并带 `reason:'disabled'`，一个请求都不发 |
-| `POST /api/sync/resolve` | `{word, side:'ours'\|'theirs'}` | 拍板一处冲突并接着推：回新状态。`side` 非法 `400 badSide`；清单里没这个词 `404 conflictNotFound`（浮层开着的时候后台又同步过一轮）；写盘规划不过 `422 badResolve` |
+| `GET /api/sync` | — | 同步状态：`{enabled,repo,branch,keyName,hasToken,head,lastSync,lastApplied,lastResult,lastError,nextTry,conflicts,recovered,resolved,dirty,localOk,running}`（D68，见 §4.10）。`conflicts` 只在护栏拦下来那一轮非空；`recovered` 是近 30 处「已按远端解决」，每条 `{word,file,backup,at}`（D70） |
+| `POST /api/sync/run` | `{first?:'remote'|'local'|'merge', force?:true}` | 跑一轮同步，**回的就是上面那份状态**；失败不抛，收在 `lastResult:'error'` 与 `lastError` 里（芯片要显示上一次的结果）。`first` 只在首次同步用；给了别的值 `400 badFirst`；`force` 只压那道撞车护栏（见 §4.10）；同步没开时 `lastResult` 为空并带 `reason:'disabled'`，一个请求都不发 |
+| `POST /api/sync/takeback` | `{word, file?:'Vocabulary.md'|'Vocabulary.writing.md'}` | 把某个词按覆盖前的那版取回来（从 `backups` 里挖），随后自己推一轮。没这条记录 `404 recoveredNotFound`；备份被 30 轮转挤掉了 `410 backupGone`；`file` 不认 `400 badFile`；写盘规划不过 `422 badTakeBack` |
 | `POST /api/sync/test` | `{repo?, branch?, keyName?}` | 探仓库认不认、这把钥匙有没有权限，一个文件都不动；**没保存的表单值也能试**（给了就用给的）。`{ok,repo,branch}`；仓库不存在 `404 syncNoRepo`、密钥不对 `401 syncUnauthorized` |
 
 ### 4.8 UI
 
-单页五标签（加词 / 词表 / 学习 / 复习 / 设置），无框架、无路由、无构建。右上那颗模型下拉管的是所有要花钱的地方：加词、词表的重构与重定档位、学习与复习，默认取设置里的模型；任何写操作之后都有 toast 提示备份文件名。
+单页四面板（加词 / 词表 / **今日** / 设置），无框架、无路由、无构建。右上那颗模型下拉管的是所有要花钱的地方：加词、词表的重构与重定档位、今日那一段的产出判定（再认自评只查表，一次都不调模型），默认取设置里的模型；任何写操作之后都有 toast 提示备份文件名。
 
 反馈分两路（D49）：**收尾结果只走右下角 toast**（写盘多少、备份哪份、切到哪个文件、保存成没成），原地那一格清干净；页面上留着的只有「进行中」（导入中…／正在复判 5/9）与「等你动手」（有未保存的改动／还剩 N 条／当前读不了词表），以及清单里每一行自己的状态。
 
@@ -415,7 +443,7 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 
 动效有四条词汇（D52）：`rise-in` 给新出现的东西（面板切换、草稿卡、列表逐条浮进来），`fade-in` 给就地展开的内容（定档依据），`pop-in` 给票框，`pulse-soft` 只标「还在跑」。列表的排队只给前 12 行（渲染时写 `--i`），起点是 0.35 而非全透明，所以勾选后整表重画只是轻轻一下，几百行也不会排到两秒。toast 进出都动，`prefers-reduced-motion` 一条 blanket 规则全关。
 
-前端按面板拆成 `public/js/` 下的十二个模块（见 §4.1 的依赖图），`app.js` 只剩 import 与启动那几行。拆分的取向是「谁的面板谁认领」：每个模块在自己的作用域里给元素挂监听、渲染自己那块的 DOM，共享的只剩 `core.js`（`$` / `api` / `toast` / `report` / `deliverFile` / `state` / `prefs` / CEFR 常量与 `LABELS` / 面板切换 / `fitChrome` 防横滚）、`sense-ui.js`（义项编辑行与答题行，词表、加词、学习、复习四处都要用，形状必须一致）、`batch-panels.js`（重构 / 复判 / 批量标记三块 AI 批量面板，选中集合与刷新回调由 vocab-list 注入）、`session-ui.js`（学习与复习共用的看词卡、答题卡、结算清单与判定反馈）和 `level-card.js`（定档依据那块可展开的方框，加词、词表编辑、重构预览、重定档位四处共用）。这样改一个面板不必再在同一份文件里往上翻一千行。
+前端按面板拆成 `public/js/` 下的十个模块（见 §4.1 的依赖图），`app.js` 只剩 import 与启动那几行。拆分的取向是「谁的面板谁认领」：每个模块在自己的作用域里给元素挂监听、渲染自己那块的 DOM，共享的只剩 `core.js`（`$` / `api` / `toast` / `report` / `deliverFile` / `state` / `prefs` / CEFR 常量与 `LABELS` / 面板切换 / `fitChrome` 防横滚）、`sense-ui.js`（义项编辑行与答题行，词表、加词、学习、复习四处都要用，形状必须一致）、`batch-panels.js`（重构 / 复判 / 批量标记三块 AI 批量面板，选中集合与刷新回调由 vocab-list 注入）、`session-ui.js`（学习与复习共用的看词卡、答题卡、结算清单与判定反馈）和 `level-card.js`（定档依据那块可展开的方框，加词、词表编辑、重构预览、重定档位四处共用）。这样改一个面板不必再在同一份文件里往上翻一千行。
 
 - **加词**：单词输入框（支持逗号或换行批量）加「附中文释义」开关，逐个出草稿卡片；跑起来后旁边多一颗「**终止**」（D32），管的是这一整轮——正在飞的调用连同它的上游请求一起停，半截的卡片整张丢掉。词还留在输入框里，再点一次「生成草稿」会跳过已有卡片、只做剩下的那些；「清空卡片」也顺带停掉这一轮。草稿卡就是**义项行列表**，与编辑表单同一板块：每行是难度、释义、中文、例句，加上「生成例句」「删除」，每条义项下面挂着**可展开的定档依据方块**（收起时是「#B1 · 一致 3/3」，点开是逐步查表命中、AI 三票的回答与综合），可「+ 添加义项」。单条「写入」或「**写入全部**」；缺例句、第一条没释义或**没定出档位**的会跳过并汇总原因。释义正好等于表里另一个词头时，那条下面标一句红字提示（D65：那个词头 ≤B1 就放行、不提示），只提示不拦写入。成功后卡片变灰、状态行给出备份名，词已存在则给「定位到该条」。**档位由三票定（D30）**：草稿只交释义与例句，随后逐条义项跑三次定档（√n 并发，状态行写「定档中 1/2…」），档位下拉由「待定」变成票出来的那一档。
 - **词表**：顶部七块统计砖（词数、义项数、完全掌握/部分掌握/不掌握的**词**各一块、已掌握与未掌握的**义项**各一块），左边栏底部另有一份掌握进度，**两行都是「一行字 + 一根条」，条长得完全一样**（同高、同底色、同圆角，色段按比例铺在里面、剩下的留白就是还没掌握）：第一行是词的掌握情况，写成「完全 x · 部分 y · 不掌握 z」、条上只画完全（绿）与部分（暖色）两段；第二行是「已掌握义项 x / y」，条上画一段。工具栏是搜索、章节、难度、掌握状态（**完全掌握 / 部分掌握 / 不掌握**三选一）、**只看短语**（词头带空格的多词条目）与「复选模式」开关。**每行词头后面挂一枚掌握标签**：「完全掌握」绿、「部分掌握」暖色且带「勾了几条/共几条」的进度、「不掌握」灰；完全掌握的词头另会压暗。**难度按义项算**：只要该词有任意一条义项命中所选档位就算命中；词头那行不标档位，档位只属于义项。每条义项行**行首各有自己的勾选框**，点一下即写盘，成功后只改本地状态、重算统计并替换这一行（不整表重画），那是掌握状态的唯一入口。条目右下角另有一颗「考这个词」：点开就地展开答题卡，逐条填英文释义、逐条判定（走非闭卷那一支，判完给出表内对照与建议），每条义项另有一格**可选例句**（填了参与 pass，留空只判释义），通过的义项旁给一颗「勾选为已掌握」，**判定与展开都不写盘**，写盘只发生在你点那颗勾选按钮时，可以再点撤销；点了勾选不会把卡片冲掉，按「收起」回到词表行时才连统计一起刷新。点开「复选模式」后换一副面孔：义项行的框不再出现，词头前面长出多选框，行尾的「编辑」「删除」与「考这个词」也收起来；工具栏出现「全选当前筛选」，底下多一条操作栏（已选 N 个词、标记为已掌握、标记为未掌握、重构选中的词、重定档位、清空选择）。批量标记走 `POST /api/commit-mastery`，几十个词也只写一次盘、只出一份备份。再点一次「退出复选」回到平时的样子，已选会清空。
@@ -450,14 +478,13 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | Obsidian 同时改了文件 | 每次写前重读磁盘并重新定位锚点，不覆盖无关行；目标词行被删则 `404` 并跳过 |
 | 义项序号越界 | `400 badSense`（`sense` 不是非负整数，或超出该词的义项数） |
 | 条目没有任何义项行 | 勾选与编辑被拒：`400 noSenses`（先补一条义项） |
-| 开轮次时 `mode` 不是 `learn`/`review` | `400 badMode` |
-| 开轮次时 `count` 不是 1–500 的整数 | `400 badCount`（滑块送的是整数；字符串与小数都算非法） |
-| 开轮次时池子里一个词都没有 | `400 emptyScope`（学习看「还有义项没掌握」的词，复习看「掌握过一些」的词） |
-| 交卡时义项序号不在本轮的词里 | `400 badSense`（范围和顺序都以服务端的队列为准） |
-| 交卡没带 `answers` 数组 | `400 badAnswers` |
-| 看词段点「下一个」但已经在测试段 / 本轮是复习 | `409 sessionOutOfOrder` |
-| 卡上还有义项没判完就要翻页 | `409 sensesPending` |
-| 对已经判完的义项再点「不会」 | `409 senseResolved` |
+| 今日那一段没词可抽 | 不算错误：`GET /api/today` 回 `counts.newWords: 0` 与空队列，界面写「今天没有要过的卡」 |
+| 评分 `grade` 不是 1/2/3/4，或 `sense` 越界 | `400 badGrade` / `badSense`；词表里已没这条义项 → `404 senseNotFound` |
+| 「标记为已掌握」清单为空 | `400 emptyPromotions`；某词/义项已经不在了 → 不整批失败，进响应的 `failed[]`，其余照常一次写盘 |
+| 产出判定没带句子 / 词表里查不到该词 | `400 badSentence`（每项都要交一句英文）；查不到的词落不进清单 → 响应里 `unparsed[]`，界面提示「N 个词不在产出清单里」 |
+| 产出档位不是 1/2/3、批注不是字符串、词头为空 | `400 badLevel` / `badNote` / `badWord`；被驳回的请求整份不写 |
+| 产出清单里有解析不了的行（手改写歪了） | `422 writingBroken`，整份文件不动，界面把出错的行号列出来，修好才能再写 |
+| 判定要调模型却没配 | `503 aiUnavailable`（产出判定与档位复判同一口径） |
 | 义项缺释义 / 缺例句（含例句里带 ` - `） / 档位非法 / 中文段不是中文 | `400 badDefinition` / `badExample` / `badDifficulty` / `badChinese`，整个请求不写盘 |
 | 词头带方括号 | `400 badWord`。`- [x] atom` 会被当成带框主行，写进去整张表就解析不出来了，所以在入口挡下 |
 | 文件写成旧格式（带框主行、义项行没框、`[]` 空框、`·` 子行） | 解析报 `malformedHead` / `malformedChild` → 拒绝读取（`/api/entries` 500 `parseErrors`），修好再开 |
@@ -467,18 +494,18 @@ server.js     HTTP 服务 · 路由表 · 请求校验 · 错误封装 · 写入
 | 同步时发现本机词表在这期间被改了 | `syncLocalChanged` → 拿新内容重算一遍，绝不把刚写的东西盖掉 |
 | 远端那份词表解析不过 / 本机这份解析不过 / 本机这份根本读不出来（被挪走、没权限） | `syncBadRemote`（422）/ `syncLocalBroken`（422），两边都不动；合并结果自己解析不过或词集合与预期不符 → `syncBadMerge`（422），一个字不写 |
 | GitHub 服务端 5xx | `syncRemoteError`（502），与断网同样处理 |
-| 拍板冲突时 `side` 不是 `ours`/`theirs`，或清单里已没这个词 | `400 badSide` / `404 conflictNotFound`；写回规划不过 `422 badResolve` |
+| 取回本机那版时：没有这条「已按远端解决」记录、备份被 30 轮转挤掉了、`file` 名字不认 | `404 recoveredNotFound` / `410 backupGone` / `400 badFile`；取回写盘规划不过 `422 badTakeBack`，都不动文件 |
 
 ### 4.10 sync.js（双端同步，D68）
 
 一个文件三层，从上往下都能单独喂出来测：
 
-- **合并（纯函数）**：`mergeVocab({base, ours, theirs})` 按**词头**三方比对，比较的内容是「主行 + 全部义项行」这一整块，匹配键与 `parse` 判重复同口径（小写词头）。两边改得一样算无事；只一边改取那边；改得不同进冲突清单；一边删一边改也是冲突（某一边为空就是删除）。**画布是远端文本**，本地的改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不做全量序列化（D4），远端里解析器不认识的行原样留着，每条改动都在滚动后的文本上现算锚点（D57 那类挤位坑）。本地对非词条行（注释之类）的增删按「它原来跟在哪个词后面」搬回画布（`carryStray`）。合并完先 `parse` 一遍结果，再核一遍词集合与预期一致，两处对不上都报 `syncBadMerge` 且不写。`mergeLog(ours, theirs)` 把复习日志按 `id` 取并集、按 `ts` 排，解析不了的行整行去重留在末尾——日志只追加，所以它没有 base 参数，也不存在「一边删了要跟着删」。`diffCounts(base, local)` 把「远端没动」当特例跑一遍合并，只取计数，用来写 commit 说明。
-- **传输（`createGitHub`）**：只走 GitHub 的 git data API 七个端点——读 ref、探测仓库、按 commit 读两份文件、建 blob、建 tree、建 commit、更新 ref。读文件钉在 commit 上，两个文件一定来自同一版。推的时候 `force:false`：被别的设备抢先就是 422，交给编排层重拉重合。空仓库（分支还没建）走「建 commit + 建 ref」；分支有了里面却没词表（仓库只放了 README）当首推处理，parent 用当前 head。每个请求带超时，状态码映射成 §4.9 那一网 `sync*`。
-- **编排（`createSync`）**：状态在 `.state/sync.json`——`head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts`、`lastSync / lastResult / lastError`、`lastApplied`（远端内容落到本机那一刻，前端据此重读词表）、`attempts`。single-flight：`running` 期间再来一次直接复用同一轮。一轮的顺序是读 ref →（没动且本机不脏就只发这一个请求）→ 拉两份文件 → 合并 → 在 store 队列里 CAS 写本地 → `base := 远端` → 有冲突就停在这里不推，无冲突且本机有新增就推一个 commit。写本地之前把同步期间新追加的评分并进去（`mergeLog`），一条不丢。触发有四条：启动 3 秒后一次、每条写盘 POST 之后 `touch()` 比指纹排 8 秒防抖、进程活着每 20 秒兜一次外部编辑（Obsidian 手改）、手机切后台由前端用 `keepalive` 的 fetch 推一次（不看 `dirty`——那是最多 15 秒前刷的，「刚勾完词就切走」时恰恰是脏的，判错就把这次推送省掉了；没脏也只多花一个读 ref 的请求）。失败退避 1 分 → 5 分 → 15 分 → 之后每小时（看 `attempts`，成功一次就归零）：退避只管**自动轮次**——20 秒那一趟在窗口里直接跳过，连词表都不读；手动「立即同步」永远照发。密钥不对 / 仓库不存在 / 额度用完这三类重试也救不回来，改词触发的那一趟同样按住。同步关掉时兜底轮次一个请求都不发、文件也不读（`stop()` 连还没到点的启动那一趟一起取消）。状态里带 `nextTry`，浮层据此写「约 N 分后自己再试一轮」，芯片停在「失败」时不至于看着像已经不管了；读本机词表失败（被挪走、没权限）收成 `syncLocalBroken`，不把裸 `ENOENT` 端给用户。
+- **合并（纯函数）**：`mergeVocab({base, ours, theirs})` 按**词头**三方比对，比较的内容是「主行 + 全部义项行」这一整块，匹配键与 `parse` 判重复同口径（小写词头）。两边改得一样算无事；只一边改取那边；改得不同、或一边删一边改，都算**撞车**——默认取远端那一版（D70），本机那一版记进清单等着按词取回（某一边为空就是「本机没有这个词」）。**画布是远端文本**，本地的改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不做全量序列化（D4），远端里解析器不认识的行原样留着，每条改动都在滚动后的文本上现算锚点（D57 那类挤位坑）。本地对非词条行（注释之类）的增删按「它原来跟在哪个词后面」搬回画布（`carryStray`）。合并完先 `parse` 一遍结果，再核一遍词集合与预期一致，两处对不上都报 `syncBadMerge` 且不写。`mergeLog(ours, theirs)` 把复习日志按 `id` 取并集、按 `ts` 排，解析不了的行整行去重留在末尾——日志只追加，所以它没有 base 参数，也不存在「一边删了要跟着删」。`diffCounts(base, local)` 把「远端没动」当特例跑一遍合并，只取计数，用来写 commit 说明。`mergeWriting({base, ours, theirs})`（D70）同样按词头三方比对，比对的是「档位 + 上次日期 + 批注」这一整段：只有一边动过听那一边，两边都动才按远端并记进冲突清单。这份文件没有解析器不认识的行（认不出来就整份拒绝合并），所以合并直接按段重建整份文本，段序按词头排。
+- **传输（`createGitHub`）**：只走 GitHub 的 git data API 七个端点——读 ref、探测仓库、按 commit 读三份文件、建 blob、建 tree、建 commit、更新 ref。读文件钉在 commit 上，三份一定来自同一版。推的时候 `force:false`：被别的设备抢先就是 422，交给编排层重拉重合。空仓库（分支还没建）走「建 commit + 建 ref」；分支有了里面却没词表（仓库只放了 README）当首推处理，parent 用当前 head。远端单独缺「产出清单」这一份不算缺数据——那份文件是这次才加的，远端没有它 = 对这事没意见，本机那版原样留着并推上去。每个请求带超时，状态码映射成 §4.9 那一网 `sync*`。
+- **编排（`createSync`）**：状态在 `.state/sync.json`——`head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts`（只在护栏拦下来那一轮非空）、`recovered`（近 30 处「已按远端解决」：词、哪份文件、覆盖前的备份名、时间）、`lastResolved`（上一轮按远端解决了几处）、`lastSync / lastResult / lastError`、`lastApplied`（远端内容落到本机那一刻，前端据此重读词表）、`attempts`。single-flight：`running` 期间再来一次直接复用同一轮。一轮的顺序是读 ref →（没动且本机不脏就只发这一个请求）→ 拉三份文件 → 词表与产出清单各自三方合并、日志按 `id` 取并集 → 撞车默认取远端，本机那版记进 `recovered` → 在 store 队列里 CAS 写本地（词表与产出清单各留一份备份，日志合并写）→ `base := 远端` → 本机与远端还有差就推一个 commit。撞车**不再拦推送**（D70）：唯一停下来问一次的情况是「一轮里按远端解决的撞车超过 `min(20 词, 本地词数的 10%)`」——那个量级不像两台设备各改了几个词，更像远端被人整份重写过，于是这一轮一个字节都不写，回 `lastResult: 'conflicts'` 等拍板（点「全部按远端解决」= 带 `force` 再跑一轮）。写本地之前把同步期间新追加的评分并进去（`mergeLog`），一条不丢；产出清单在同步期间被人手改过（Obsidian 里补了句批注）同样抛 `syncLocalChanged` 重算一轮，不覆盖人写的东西。触发有四条：启动 3 秒后一次、每条写盘 POST 之后 `touch()` 比指纹排 8 秒防抖、进程活着每 20 秒兜一次外部编辑（Obsidian 手改）、手机切后台由前端用 `keepalive` 的 fetch 推一次（不看 `dirty`——那是最多 15 秒前刷的，「刚勾完词就切走」时恰恰是脏的，判错就把这次推送省掉了；没脏也只多花一个读 ref 的请求）。失败退避 1 分 → 5 分 → 15 分 → 之后每小时（看 `attempts`，成功一次就归零）：退避只管**自动轮次**——20 秒那一趟在窗口里直接跳过，连词表都不读；手动「立即同步」永远照发。密钥不对 / 仓库不存在 / 额度用完这三类重试也救不回来，改词触发的那一趟同样按住。同步关掉时兜底轮次一个请求都不发、文件也不读（`stop()` 连还没到点的启动那一趟一起取消）。状态里带 `nextTry`，浮层据此写「约 N 分后自己再试一轮」，芯片停在「失败」时不至于看着像已经不管了；读本机词表失败（被挪走、没权限）收成 `syncLocalBroken`，不把裸 `ENOENT` 端给用户。
 - **首次同步**：本机没有 `base` 而远端已有词表时，什么都不动，回 `lastResult: 'firstChoice'` 让人先定一次——以远端为准（默认，本机那份进备份）/ 以本机为准 / 逐词比对。逐词比对的 base 取**空**：没有共同祖先时「各自加了什么」才是真相，拿远端当 base 会把远端独有的词判成本机删除。
-- **界面**（`sync-ui.js`）：顶栏芯片只报状态（已同步 / 待同步 / 同步中 / N 处冲突 / 失败 / 要先定一次），点开浮层才动手；冲突用 `core.diffView` 的两栏并排（与设备迁移同一形状），选完一边就写回并接着推。设置页那组的「测试连接」把**表单里**的仓库、分支、密钥名发给 `/api/sync/test`，还没保存也试得通。浮层在开头说清两处「现在动不了」：本机词表读不出来、上次为什么没成；失败时再补一行「约 N 分后自己再试一轮」（状态里的 `nextTry`）。密钥名对不上这种情况到不了这里——`settings.json` 每次读都重校验，密钥被删会让整份设置退回默认值并在设置页报 `settingsUnreadable`，芯片于是直接不见。
-- **随行口径**：手机把词表用回应用内那份（D48 的入口），同步把内容拉进沙盒；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这两个文件，会在手机 Obsidian 里留一份落后的可编辑副本，建议把它俩放进它的 ignore paths。api.github.com 国内直连时好时坏：手机代理是 VPN 模式（Clash、sing-box 那类）时内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，内容两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务。
+- **界面**（`sync-ui.js`）：顶栏芯片只报状态（已同步 / 待同步 / 同步中 / N 处要拍板 / 失败 / 要先定一次），点开浮层才动手；护栏拦下来那一轮把撞车的词列出来（用 `core.diffView` 的两栏并排，与设备迁移同一形状），只给两个选择——全部按远端解决、先不动。平时浮层列「近 N 处已按远端解决」，每条一颗「取回本机那版」，走 `/api/sync/takeback` 从覆盖前的备份里把这个词挖回来再推上去。设置页那组的「测试连接」把**表单里**的仓库、分支、密钥名发给 `/api/sync/test`，还没保存也试得通。浮层在开头说清两处「现在动不了」：本机词表读不出来、上次为什么没成；失败时再补一行「约 N 分后自己再试一轮」（状态里的 `nextTry`）。密钥名对不上这种情况到不了这里——`settings.json` 每次读都重校验，密钥被删会让整份设置退回默认值并在设置页报 `settingsUnreadable`，芯片于是直接不见。
+- **随行口径**：手机把词表用回应用内那份（D48 的入口），同步把内容拉进沙盒；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这三份文件，会在手机 Obsidian 里留一份落后的可编辑副本，建议把它俩放进它的 ignore paths。api.github.com 国内直连时好时坏：手机代理是 VPN 模式（Clash、sing-box 那类）时内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，内容两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务。
 
 ---
 
@@ -506,20 +533,22 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 
 ## 6. 测试
 
-`node --test`（脚本写成 `node --test test/*.test.js`：裸 `--test` 会把 `test/` 下每个 `.js` 都当测试文件跑一遍，共享夹具 `test/real-vocab.js` 与假远端 `test/fake-github.js` 因此会被多算），零依赖，288 条。所有文件测试跑在 `os.tmpdir()` 的 fixture 或副本上；只有「真实词表往返 / 字母序」那几个用例读真身的词表（路径从 `settings.json` 的 `vocabFile` 取），**测试不写真实词表**。
+`node --test`（脚本写成 `node --test test/*.test.js`：裸 `--test` 会把 `test/` 下每个 `.js` 都当测试文件跑一遍，共享夹具 `test/real-vocab.js` 与假远端 `test/fake-github.js` 因此会被多算），零依赖，296 条。所有文件测试跑在 `os.tmpdir()` 的 fixture 或副本上；只有「真实词表往返 / 字母序」那几个用例读真身的词表（路径从 `settings.json` 的 `vocabFile` 取），**测试不写真实词表**。
 
 | 文件 | 数量 | 覆盖 |
 |---|---|---|
 | `test/vocab.test.js` | 36 | 无损往返（读真实词表逐字节校验主行与每条义项行）、`sortKey` 边界、插入位置与新建章节、**只接受新格式**（带框主行/无框义项行/`[]`/`·` 子行/孤儿子行都报错）、义项级勾选（单条/批量/词级）、`planSetEntry`（含只改第一条不丢义项）、`planSetSenses`、`planDeleteEntry`、`applyEdits` 重叠与越界拒绝、CRLF 保持、**例句里的 ` - ` 与词头里的方括号都被写入层挡住**（附一条「写进去会读回什么」的反例） |
-| `test/ai.test.js` | 43 | 容错解析（裸 JSON / 围栏 / 前后带话 / 数组包裹）、重试策略（429 两次后成功、400 不重试、空回复重试）、义项契约（废数据丢弃、最多三条、**档位留空等投票**）、判定规则与语言、`targetExample` 传参、例句参与 pass、**闭卷的点评闸门**（安全点评放行、命中表内释义重问、模型自报 `safe:false` 重问、三轮都漏就丢掉、`reason` 仍是代码、表内释义不外发）、`leaksMeaning` 的命中与「学习者自己写过的词不算漏」、学习者文本压成单行、`levelVote` 归一化与投票温度、**投票带上参考档位**、例句生成与校验、**中止立刻停手（`aiAborted`、不重试）** |
-| `test/server.test.js` | 81 | 全部路由的成功/校验/错误映射、密钥不外泄、**整表导出（附件头、原文下发）与导入（先解析后写盘、坏文件拒收、写前备份）**、**/api/keys（只在配了 keysFile 的部署可用、新密钥立即可用于模型校验、密钥值从不外泄）**、**设备迁移三段（导出的包一次带齐密钥/设置/词表、密钥只在回环下发、按章节/字段/名字比对、commit 写盘与拒收）**、**导出接口的 CORS 只认 Capacitor 自家 origin**、**迁移的两条口径（单边字段带 `takeRemote`、空数组与全 null 提示词也算空；词表路径不进比对；commit 先密钥后设置，同一包里的模型候选一次配齐）**、**`local` 回环判定与 `isLoopbackRequest` 纯函数**、**use-file（切任意文件、空文件写入、坏文件与目录拒收、幂等、原地写盘）**、**use-internal（切回应用内部词表、缺文件建空的、原样用不搬内容、解析不过拒收、桌面版 501）**、`senses[].checked` 与词级 `checked`、判定义项、勾选义项写盘、批量标记掌握（一次写盘一份备份、跳过未知词、无变化不写盘）、学习与复习各一条完整轮次（例句进 prompt、点评落盘、`reveal` 带点评）、开轮次带滑块数量与非法数量的拒绝、重构与批量写盘（**建议里的档位为 null、定档前写不进**）、**定档三段**（清单只查表不调模型并带逐步命中、三票取平均与半档向上、空票与全空票、两种投票目标、一次写盘一份备份）、路径穿越与请求体上限、**词头方括号在入口被拒**、静态资源不带缓存且认 MIME（含 `public/js/` 下的模块）、**客户端断连把正在跑的投票一并中止且不回写响应**（D32）、**同步四条（关着一个请求都不发、开起来首推与状态落 `.state/sync.json`、写盘后防抖自动推上去、`first` 与 `side` 的非法值驳回、首次三选一与逐词比对、冲突拍板后推）** |
+| `test/ai.test.js` | 47 | 容错解析（裸 JSON / 围栏 / 前后带话 / 数组包裹）、重试策略（429 两次后成功、400 不重试、空回复重试）、义项契约（废数据丢弃、最多三条、**档位留空等投票**）、判定规则与语言、`targetExample` 传参、例句参与 pass、**闭卷的点评闸门**（安全点评放行、命中表内释义重问、模型自报 `safe:false` 重问、三轮都漏就丢掉、`reason` 仍是代码、表内释义不外发）、`leaksMeaning` 的命中与「学习者自己写过的词不算漏」、学习者文本压成单行、`levelVote` 归一化与投票温度、**投票带上参考档位**、例句生成与校验、**中止立刻停手（`aiAborted`、不重试）**、**产出判定 `produceEntry`**（一批一次调用、只认 1/2/3 且搭配或词性不对才给 1、缺行与坏 JSON 时该词回 null 不整批失败、`reason`/`suggestion` 跟着语言走） |
+| `test/server.test.js` | 74 | 全部路由的成功/校验/错误映射、密钥不外泄、**整表导出（附件头、原文下发）与导入（先解析后写盘、坏文件拒收、写前备份）**、**/api/keys（只在配了 keysFile 的部署可用、新密钥立即可用于模型校验、密钥值从不外泄）**、**设备迁移三段（导出的包一次带齐密钥/设置/词表、密钥只在回环下发、按章节/字段/名字比对、commit 写盘与拒收）**、**导出接口的 CORS 只认 Capacitor 自家 origin**、**迁移的两条口径（单边字段带 `takeRemote`、空数组与全 null 提示词也算空；词表路径不进比对；commit 先密钥后设置，同一包里的模型候选一次配齐）**、**`local` 回环判定与 `isLoopbackRequest` 纯函数**、**use-file（切任意文件、空文件写入、坏文件与目录拒收、幂等、原地写盘）**、**use-internal（切回应用内部词表、缺文件建空的、原样用不搬内容、解析不过拒收、桌面版 501）**、`senses[].checked` 与词级 `checked`、判定义项、勾选义项写盘、批量标记掌握（一次写盘一份备份、跳过未知词、无变化不写盘）、**今日五路由**（`/api/today` 的工作日与周末两种形状、评分逐条写日志、批量标记一次写盘一份备份、产出判定通过就落 2 档、`/api/writing/set` 的驳回与 `writingBroken`、注入时钟下的周三与周六两种账）、重构与批量写盘（**建议里的档位为 null、定档前写不进**）、**定档三段**（清单只查表不调模型并带逐步命中、三票取平均与半档向上、空票与全空票、两种投票目标、一次写盘一份备份）、路径穿越与请求体上限、**词头方括号在入口被拒**、静态资源不带缓存且认 MIME（含 `public/js/` 下的模块）、**客户端断连把正在跑的投票一并中止且不回写响应**（D32）、**同步（关着一个请求都不发、开起来首推与状态落 `.state/sync.json`、写盘后防抖自动推上去、`first` 与 `file` 的非法值驳回、首次三选一与逐词比对、撞车默认按远端解决并能按词取回）** |
 | `test/config.test.js` | 5 | `.env` 解析、密钥与路径覆盖（**PORT 不再归 config 管**）、config 不管词表路径、`VOCAB_KEYS_FILE` 合并与 `readKeys()` 现读、**项目目录里的 `keys.json` 不靠环境变量也会被认出**（设备包导入的落点，D46） |
-| `test/session.test.js` | 42 | 按模式分池（学习取「还有义项没掌握」、复习取「掌握过一些」，部分掌握两边都进）、抽词按词级整词入队、**抽词数量（默认值、滑块值、上限、池子截断、非整数与越界拒绝）**、池子不足与空池、学习看词游标推进到底自动转测试段、复习没有看词段、**整词一张卡且逐义项判**、留空即不会（不花调用）、例句随义项交出并落盘、闭卷敏感词取整词全部义项、每条义项三次机会、上游半途失败保留已判结果、乱序与越界拒绝、reveal 只给已判完的义项、翻页门禁、跨过被删的词、结算方向（学习只勾选 / 复习只取消）、preview/commit（含中途删词跳过）、断点续测、旧版本状态文件被忽略、暂停/继续/放弃、语言切换、**判词还在飞时暂停/放弃/重开不会被那份旧快照顶掉** |
 | `test/cefr.test.js` | 14 | 括号剥离、词形归并、**词根推测（两轮剥前缀后缀、根不在表里就表外）**、常用度兜底、表外不猜、真实词表全量跑（命中率下限）、数据文件自检 |
 | `test/settings.test.js` | 16 | 白名单校验、未知提示词键被忽略、模型归一化、默认值、`vocabFile` 必填（空串/空白被驳回、`null` 表示还没设置）、`port`/`lanAccess` 校验（数字串收、越界驳回、驳回了不动盘）、**`sync` 校验（`owner/name` 形状、分支名、密钥名要现读得到、打开同步要先填齐、partial patch 保留其余字段、分支留空回 `main`）** |
-| `test/sync-merge.test.js` | 19 | 三方合并的每一种撞法（同改/单边改/两边改不同/删改相撞）、新增与删除的落位、注释等非词条行的增删搬回画布、结果解析与词集合双重自检、CRLF 保持、`mergeLog` 的并集与排序、`diffCounts`、**真表与自己合并干净** |
-| `test/sync.test.js` | 20 | 内存版假 GitHub 上的编排全场景：空仓库首推建分支、没事只发一个请求、单边推/单边拉（拉下来留备份）、两边 disjoint 改动合成一个 commit、冲突不推且能拍板、ref 抢写与建分支抢写各自重来、分支里没词表当首推、401 与断网只报错不动本地、同步期间本机被改不丢、同步期间追加的评分不丢、`touch` 只在脏了才排且合并、首次同步先问一次与三种选择、`start` 的启动轮与兜底轮、`stop` 之后彻底安静（含还没到点的启动那一趟）、**同步没开时兜底轮次零请求零读取**、**失败退避（假时钟：窗口内按住、窗口外恢复、手动不受管、成功归零、状态给 `nextTry`）**、**词表文件读不出来时收进 `syncLocalBroken` 而不是裸 ENOENT** |
-| `test/store.test.js` | 12 | 备份轮转只留 30 份、写入抛错原文件不变、原子写、selfCheck 报错误行号、**硬链原处写入**、**软链写到真身而不是链接名**、**`file` 传函数时每次重取目标（改了路径立刻生效）** |
+| `test/sync-merge.test.js` | 22 | 三方合并的每一种撞法（同改/单边改/两边改不同 → 默认取远端/删改相撞）、新增与删除的落位、注释等非词条行的增删搬回画布、结果解析与词集合双重自检、CRLF 保持、`mergeLog` 的并集与排序、`diffCounts`、**真表与自己合并干净**、**产出清单的三方比对**（单边改听那一边、两边改按远端并记下本机那版、删改相撞、两边各自新加的段都留下、段序稳定可往返、认不出的行整份拒合并） |
+| `test/sync.test.js` | 20 | 内存版假 GitHub 上的编排全场景：空仓库首推建分支、没事只发一个请求、单边推/单边拉（拉下来留备份）、两边 disjoint 改动合成一个 commit、**撞车默认按远端解决（本机那版进 `recovered`，覆盖前留的备份能按词取回，取回后跟着推上去；备份被轮换掉就报 `backupGone`）**、**一轮撞太多触发护栏（`min(20 词, 本地词数 10%)`）时本机一个字节都不动、带 `force` 才照默认口径做完**、**产出清单进同一轮**（远端没这份文件时本机那版原样推上去、commit 说明带「产出 +N」、取回写的是第三个文件且备份前缀是它自己的）、ref 抢写与建分支抢写各自重来、分支里没词表当首推、401 与断网只报错不动本地、同步期间本机被改不丢、同步期间追加的评分不丢、`touch` 只在脏了才排且合并、首次同步先问一次与三种选择、`start` 的启动轮与兜底轮、`stop` 之后彻底安静（含还没到点的启动那一趟）、**同步没开时兜底轮次零请求零读取**、**失败退避（假时钟：窗口内按住、窗口外恢复、手动不受管、成功归零、状态给 `nextTry`）**、**词表文件读不出来时收进 `syncLocalBroken` 而不是裸 ENOENT** |
+| `test/srs.test.js` | 8 | 复习核心：日志解析（坏行与 ISO 时间）、回放的首评间隔（1/3/7 天、重来 10 分钟）、连评倍率与困难的 1 天下限、重来清空连击、同词多义项各算各的、到期判定与排序、每日新词的确定性（同池同日同批、换日换批、池小全给、词序无关）、可标记掌握（30 天 + 最近 ≥ 一般 + 未勾选） |
+| `test/store.test.js` | 12 | 备份轮转只留 30 份、写入抛错原文件不变、原子写、selfCheck 报错误行号、**硬链原处写入**、**软链写到真身而不是链接名**、**`file` 传函数时每次重取目标（改了路径立刻生效）**（备份前缀跟着目标文件名走、目标不存在时写出的是新文件——这两条由 `today.test.js` 与 `sync.test.js` 端到端覆盖） |
+| `test/writing.test.js` | 12 | 产出清单（`Vocabulary.writing.md`）的纯字符串层：读得懂就往返一致（段序、档位、日期、批注都不丢）、**只认那一种写法**（孤行、越界档位、重复词头、重复的档行/批注行一律报错）、段落可以只有批注（人先记一笔、工具还没判过档）、空清单第一次写不留前导空行、新段按排序键插到该在的位置、**改档位只动那一行**（批注与别的段一个字不变）、同档同日算 noop 不产生多余备份、没有档位行的段落把档插到词头下面、日期与档位非法或清单读不懂都拒绝写入、**批注归人**（新增、改写、清空即删行、换行压平）、一次改多段不互相位移、档位常量与星期口径（周六周日算周末） |
+| `test/today.test.js` | 12 | 今日账的编排（注入假时钟 + 假模型）：工作日新词从「还有义项没勾上」的词里抽满、池子不足就全给、**同一天两次请求算出同一批**（两台设备不必互相通信）、到期段按 `dueAt` 还 + 进过队却没评上的漏网义项并进来、自评合法就追加一行日志并回下一张该见的卡（非法值各归各的码）、可标记掌握要「间隔够久且最近一次至少一般」、promote 清单为空或被别的会话抢先勾上都写不坏词表、**周末不抽新词只给产出段且档 3 的词跳过**、产出清单第一次写会新建文件、noop 不产生备份、批注与档位各写各的、产出判定一次一批送模型且写对的词自动落 2 档、缺参数与没配模型各有说法、模型漏答的那条标 `unparsed` 交回队列、词表读不动时今日账直接报错不给半份数字、**产出清单被手写坏了：读的时候报数、写的时候拒绝** |
 
 前端那十二个模块是纯搬迁（外加共享的 `level-card.js`），`node --test` 兜不住，验收靠浏览器逐面板走一遍（沙盒配方见下面）。
 
@@ -546,40 +575,50 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 
 ### 7.2 追加功能
 
-单词行内编辑 · 学习与复习两种模式（`session.js`，取代原先的自测与整测）· 深浅色 · 设置页 + 提示词覆盖 · 模型全平级（D16）· 删除该词（D17）· CEFR 查表（D18）· 多义项（D19）· 多选 + 逐词重构（D20）· 草稿/重构合流（D21）· 义项级掌握（D22）· 词根推测（任务二：`cefr.familyCandidates` 两轮剥前缀后缀，标签「词根推测自 X」，比只做词形归并时多认出一批词）· 判词处可带例句与闭卷安全点评（D27）· 档位复判（D28，即任务三）· 抽词数量滑块（D29）· 档位一律三票定 + 定档依据的可展开方块（D30）· 定档与重构的 √n 分块并发（D31）· 重构与重定档位可中途终止（D32）· 重构改两段式（D33）· 输出预算一律给到上限 + 分块屏障改滚动并发（D34）· 定档降到三票（D35）· 一次定档一批、用量看得见（D37）· 默认关掉推理段与两处提示词瘦身（D39）· 推理型模型的参数写法（D40）· 并/拆判据重写 + 思考档位回归 + 大批量两步确认（D55）· UI 性能三刀 + 安卓 1.1.0 + 批量改词工作台（D56）· 44 词双通道入库 + ENTRY_RULES v3（D57）· 词头屈折形态清理（D58）· 定义风格 v4（D59）· 夜间检修：读缓存 / gzip / 批量面板拆分（D60）· 词义精简与替换测试（D61）· 释义难度倒挂修正（D62）· 全表释义审计与批量修表（D63）· 释义不许堆近义词（D64）· 释义撞表内词头按 ≤B1 放行（D65）· 词义口径靠输出前逐条自检、不靠逐词特例（D66）· 提示词原则化重写：删尽特例、不强制单词、义项去重靠造句测试（D67）· 双端同步（D68：GitHub 私有仓库当远端、词头级三方合并、顶栏芯片与冲突浮层）· 同步自查轮：退避生效、切后台必推（D69）· 清单面板点下去就开跑、勾选只管写不写回去（D41）· 掌握状态分三档（D42）· 端口与局域网访问（D44）· 打进 APK 的安卓版（D45）· 设备迁移与设备包（D46）· 词表路径可选取、外部文件原地读写（D47、D48）· 手机上的文件出口走系统分享（D50）· 防横滚改成实测驱动（D48–D50）· 淡紫主题与新图标（D51）。
+单词行内编辑 · 今日那一页（`srs.js` 的再认三段 + `writing.js` 的产出三档，D70；取代原先的学习与复习两种模式）· 深浅色 · 设置页 + 提示词覆盖 · 模型全平级（D16）· 删除该词（D17）· CEFR 查表（D18）· 多义项（D19）· 多选 + 逐词重构（D20）· 草稿/重构合流（D21）· 义项级掌握（D22）· 词根推测（任务二：`cefr.familyCandidates` 两轮剥前缀后缀，标签「词根推测自 X」，比只做词形归并时多认出一批词）· 判词处可带例句与闭卷安全点评（D27）· 档位复判（D28，即任务三）· 档位一律三票定 + 定档依据的可展开方块（D30）· 定档与重构的 √n 分块并发（D31）· 重构与重定档位可中途终止（D32）· 重构改两段式（D33）· 输出预算一律给到上限 + 分块屏障改滚动并发（D34）· 定档降到三票（D35）· 一次定档一批、用量看得见（D37）· 默认关掉推理段与两处提示词瘦身（D39）· 推理型模型的参数写法（D40）· 并/拆判据重写 + 思考档位回归 + 大批量两步确认（D55）· UI 性能三刀 + 安卓 1.1.0 + 批量改词工作台（D56）· 44 词双通道入库 + ENTRY_RULES v3（D57）· 词头屈折形态清理（D58）· 定义风格 v4（D59）· 夜间检修：读缓存 / gzip / 批量面板拆分（D60）· 词义精简与替换测试（D61）· 释义难度倒挂修正（D62）· 全表释义审计与批量修表（D63）· 释义不许堆近义词（D64）· 释义撞表内词头按 ≤B1 放行（D65）· 词义口径靠输出前逐条自检、不靠逐词特例（D66）· 提示词原则化重写：删尽特例、不强制单词、义项去重靠造句测试（D67）· 双端同步（D68：GitHub 私有仓库当远端、词头级三方合并、顶栏芯片与浮层；撞车默认按远端解决并可按词取回，D70）· 同步自查轮：退避生效、切后台必推（D69）· 清单面板点下去就开跑、勾选只管写不写回去（D41）· 掌握状态分三档（D42）· 端口与局域网访问（D44）· 打进 APK 的安卓版（D45）· 设备迁移与设备包（D46）· 词表路径可选取、外部文件原地读写（D47、D48）· 手机上的文件出口走系统分享（D50）· 防横滚改成实测驱动（D48–D50）· 淡紫主题与新图标（D51）。
 
 ### 7.3 待办
 
-1. **实跑一轮「复习」与「重定档位」**：勾选状态里相当一部分是早年手工勾的，用「复习」按实际表现重校一遍最划算；档位同理，D28 做完了，值得挑一批「参考词表未收录」的词过一轮。
-2. **档位依据没有落进 markdown**，所以「一个词里只有某条义项没被参考覆盖」这种情况查不出来，D28 的复判候选只能按「整词都不在参考词表里」来近似。要把口径做准，得先决定档位依据是否值得写进数据格式（改了格式就牵动解析与全部存量条目）。
-3. **闭卷点评是「尽量不泄密」**：提示词自报与机械比对两道闸都失手时仍可能漏出一句（机械比对挡不住中文意译，而真正的把关靠模型自报）。真在意就在提示词里把 `suggestion` 的禁区再收紧，代价是点评变得更少、更模板化。
-4. 2026-09-30 那轮视觉细节（义项行输入框漏 `type`、提交按钮缺主按钮样式、窄屏义项行挤压、设置里「模型」拆两组、加词卡片档位依据按来源去重）都已改完，暂无待定项。
+1. **接上真远端**：两件都在用户手上——细粒度 PAT 的仓库范围（现在看不到任何私有仓库）与私有仓库的名字。补齐后桌面走「设置 → 双端同步 → 测试连接 → 首推」，手机要先重打包一版 APK（装机验过的 1.1.8 是 D70 之前那版，没有今日与产出这一路）。
+2. **每日提醒**：桌面侧的 `tools/daily-words.mjs` 未开工，安卓侧要加 `@capacitor/local-notifications` 与两个权限，见 §7.4 段③。
+3. **实跑一轮「今日」与「重定档位」**：勾选状态里相当一部分是早年手工勾的，用今日那页按实际表现重校最划算；档位同理，D28 做完了，值得挑一批「参考词表未收录」的词过一轮。
+4. **档位依据没有落进 markdown**，所以「一个词里只有某条义项没被参考覆盖」这种情况查不出来，D28 的复判候选只能按「整词都不在参考词表里」来近似。要把口径做准，得先决定档位依据是否值得写进数据格式（改了格式就牵动解析与全部存量条目）。
+5. **闭卷点评是「尽量不泄密」**：提示词自报与机械比对两道闸都失手时仍可能漏出一句（机械比对挡不住中文意译，而真正的把关靠模型自报）。真在意就在提示词里把 `suggestion` 的禁区再收紧，代价是点评变得更少、更模板化。
 
 ### 7.4 改版计划：间隔重复、双端同步与每日提醒（2026-11-26 立项）
 
 学习与复习两个面板自 2026-10 起闲置，词表只进不出。复盘的结论是结构性的：闭卷「写出表里那条英文释义」对认识但没把握的词门槛太高，而「学习」把初学与检测塞进同一个流程，没有间隔、没有旧词。改版把「认识」与「会用」拆开：核心循环换成高频、低门槛的再认加间隔重复，配套双端同步与每日提醒。
 
-**① 复习改版（间隔重复）——未开工**
+**① 复习改版（间隔重复 + 今日那一页）——已落地（2026-12-03）**
 
-- 「今日」面板三段：`新词 5` → `到期复习 N` → `可标记掌握 M`。每日单词按日期做种子、从还没进过复习的词里确定性抽 5 个，两台设备同日算出同一批；间隔到 30 天以上的义项一键批量勾 `[x]`（走 `/api/commit-mastery`）。
+- 「今日」面板：工作日三段 `新词 7` → `到期复习 N` → `可标记掌握 M`。每日新词按日期做种子、从「还有义项没勾上」的词里确定性抽 7 个，两台设备同日算出同一批；间隔到 30 天以上且最近一次至少「一般」的义项一键批量勾 `[x]`（走 `/api/srs/promote`，一次写盘一份备份）。周末整页换成产出段（6 个词），不抽新词（D70 ②）。
 - 四键自评：重来 / 困难 / 一般 / 轻松，SM-2 简化版定间隔；不调 AI，零 token。
-- 复习状态存 `Vocabulary.srs.log`：词表旁边的只追加日志，一行一个 JSON，带 `id` 与 `ts`。`[x]` 的语义不变，仍是「你认定已掌握」。
-- 学习与复习两个旧面板的「看词段 → 闭卷写释义 + AI 判词」流程由它取代。
-- 日志追加走 store 队列（`sync.appendLog` 已留好入口），与同步的整文件写互斥。
+- 复习状态存 `Vocabulary.srs.log`：词表旁边的只追加日志，一行一个 JSON `{ id, ts, w, s, g }`（`s` 是义项在这条词条里的第几条，与界面上的 `word#sense` 同口径；解析结果里的 `index` 是文件行号，只用于写盘定位，不外端）。`[x]` 的语义不变，仍是「你认定已掌握」，与产出档位互不牵扯。
+- 学习与复习两个旧面板的「看词段 → 闭卷写释义 + AI 判词」流程由它取代，旧文件当轮整块移出（`session.js`、`learn-panel.js`、`review-panel.js`、`session-ui.js`、`test/session.test.js`，见 D70）。
+- 日志追加走 store 队列（`sync.appendLog`），与同步的整文件写互斥。
+- **现状与接续**：`srs.js` 纯核心、`server.js` 三条路由（`GET /api/today`、`POST /api/srs/rate`、`POST /api/srs/promote`）、`public/js/today-panel.js` 都已接线；测试见 §6 的 `srs.test.js`（8 条）与 `today.test.js`（12 条）。界面在沙盒词表上用无头浏览器实测过工作日与周末两种账（假时钟注入），当轮修掉四处：已练过的词被当成新词重推、进度条分母跟着评分缩水、判定后 `load()` 把刚出的结果冲掉、周末还在排到期卡。
+
+**①b 产出流（周末那一段，D70）——已落地（2026-12-03）**
+
+- 账记在词表旁边的 `Vocabulary.writing.md`（格式见 §2.8）：三档 = 1 没见过 / 2 写过一次 / 3 在这篇里主动用过。档位与日期归工具写，批注归人写、工具不碰。没开软件时打开这份 markdown 也读得懂。
+- 周末只练产出：`GET /api/today` 在周六周日给 6 个词（跳过档 3），不抽新词、不排到期；工作日整段不出现产出题，再认流不被自评拖慢。
+- 两条写入口：`POST /api/writing/judge`（一批一次送模型，严格在搭配或词性不对时给 1，写对的自动落 2 档，模型漏答的标 `unparsed` 交回队列）与 `POST /api/writing/set`（点「这篇里我用过它」落 3 档、批注随手改）。
+- 「强制使用清单」只在 app 里现算现看、一键复制，一个字节都不落盘（用户：「不用留痕，app 里可见即可」）。
+- **现状与接续**：`writing.js`、两条路由、面板的周末段都在仓库里；测试见 `writing.test.js`（12）与 `today.test.js` 的周末用例。远端仓库里目前只有词表与日志两个文件，产出清单要等首推；同步对「远端没这个文件」的处理已经是「本机那版原样留着并推上去」，不会把本机写好的段落清空。
 
 **② 双端同步——已落地（D68，2026-12-01）**
 
 选型：远端是一个 GitHub 私有仓库，本地不建 `.git`，每次同步 = 拉远端 → 三方合并 → 推一个 commit。落选两条：Syncthing 是点对点，电脑关机就断；内嵌 isomorphic-git 会成为项目第一个 npm 依赖、拖进 APK 构建链，手机被系统杀掉还可能留下 `index.lock`，而它并没有内容级三方合并，合并反正要自己写。
 
-- **仓库与认证**：仓库根目录只有 `Vocabulary.md` 与 `Vocabulary.srs.log`，分支 `main`；细粒度 PAT 只给这个仓库 Contents 读写；桌面写 `.env` 的 `VOCAB_KEY_<keyName>`（D16：工具不碰 `.env`），手机走设置页密钥管理；`settings.json` 加 `sync: { enabled, repo, branch, keyName }`。
-- **状态**：`.state/sync.json` 存 `head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts` 与 `lastSync / lastResult / lastError`。
-- **一次同步**：single-flight。读远端 ref：没动且本地不脏就只发这一个请求；分支里没有词表当首推。远端动了就读两份文件做三方合并，合并结果在 store 队列里 CAS 写本地——期间本地被改就抛 `syncLocalChanged` 重算（远端已拿到，不再发请求），日志写前把新追加的并进去。随后 `base := 远端`；有冲突不推（照常拉）；无冲突且有本地新增就推一个 commit（blob → tree → commit → 更新 ref，`force:false`；422 表示别的设备刚推过，重拉重合，最多三轮）。首次同步（本地没有 base、远端有词表）弹一次三选一：以远端为准（默认，本机内容留备份）/ 以本机为准 / 逐词比对。
-- **合并规则**：词表按词头三方比对（内容 = 主行 + 义项行整块）：两边改得相同算无事；只一边改取那边；改得不同进冲突清单；删除与修改相撞也是冲突（某一边为空即删除）。画布是远端文本，本地改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不走全量序列化（D4），远端里解析器不认识的行原样保留；逐条在滚动文本上现算（D57 的挤位坑）。日志按 `id` 取并集、按 `ts` 排，解析不了的行按整行去重留在末尾。本地对非词条行（注释之类）的增删按原锚点搬回画布。
+- **仓库与认证**：仓库根目录只有 `Vocabulary.md`、`Vocabulary.srs.log` 与 `Vocabulary.writing.md`（第三份是 D70 加的），分支 `main`；细粒度 PAT 只给这个仓库 Contents 读写；桌面写 `.env` 的 `VOCAB_KEY_<keyName>`（D16：工具不碰 `.env`），手机走设置页密钥管理；`settings.json` 加 `sync: { enabled, repo, branch, keyName }`。
+- **状态**：`.state/sync.json` 存 `head`（上次同步的远端 commit）、`base`（上次同步结束时的远端内容，三方比对的参照）、`conflicts` / `recovered` / `lastResolved`（撞车与「已按远端解决」，见 D70）、`lastSync / lastResult / lastError`。
+- **一次同步**：single-flight。读远端 ref：没动且本地不脏就只发这一个请求；分支里没有词表当首推。远端动了就读三份文件做三方合并，合并结果在 store 队列里 CAS 写本地——期间本地被改就抛 `syncLocalChanged` 重算（远端已拿到，不再发请求），日志写前把新追加的并进去。随后 `base := 远端`；撞车按远端解决（D70），本机那版记进 `recovered` 并可按词取回，推送照走；有本地新增就推一个 commit（blob → tree → commit → 更新 ref，`force:false`；422 表示别的设备刚推过，重拉重合，最多三轮）。首次同步（本地没有 base、远端有词表）弹一次三选一：以远端为准（默认，本机内容留备份）/ 以本机为准 / 逐词比对。
+- **合并规则**：词表按词头三方比对（内容 = 主行 + 义项行整块）：两边改得相同算无事；只一边改取那边；改得不同、或删除与修改相撞，都算**撞车**（某一边为空即删除）——默认取远端那一版（D70）。产出清单同样按词头比「档 + 上次 + 批注」这一段，只有一边动过听那一边。画布是远端文本，本地改动用 `planSetEntry` / `planInsertEntry` / `planDeleteEntry` 逐条打上去——不走全量序列化（D4），远端里解析器不认识的行原样保留；逐条在滚动文本上现算（D57 的挤位坑）。日志按 `id` 取并集、按 `ts` 排，解析不了的行按整行去重留在末尾。本地对非词条行（注释之类）的增删按原锚点搬回画布。
 - **触发**：启动 3 秒后跑一次；每条 POST 完成后比一次指纹，脏了排 8 秒防抖（改动即同步）；进程活着时每 20 秒兜一次外部编辑（Obsidian 手改）；手机切后台用 `keepalive` 的 fetch 推一次；失败退避 1 分 → 5 分 → 15 分 → 之后每小时。手动只留一个「立即同步」。
-- **接口与错误码**：`GET /api/sync`、`POST /api/sync/run`（带 `first` 参数）、`POST /api/sync/resolve`、`POST /api/sync/test`；`syncNoRepo`、`syncUnauthorized`、`syncRateLimited`、`syncOffline`、`syncRace`、`syncLocalChanged`、`syncBadMerge`、`syncBadRemote`、`syncLocalBroken`、`syncRemoteError`。同步没开不是错误：`run` 回 `reason:'disabled'` 且一个请求都不发。全表见 §4.9。
-- **界面**：顶栏一枚同步芯片（已同步 / 待同步 / 同步中 / N 处冲突 / 失败），点开浮层看上次同步时间与冲突清单；冲突逐词给本机与远端两版（复用设备迁移那套 diff），按词选保留本机或采用远端；设置页加「双端同步」分组（开关、仓库、分支、密钥名、测试连接）。
+- **接口与错误码**：`GET /api/sync`、`POST /api/sync/run`（带 `first` / `force`）、`POST /api/sync/takeback`、`POST /api/sync/test`；`syncNoRepo`、`syncUnauthorized`、`syncRateLimited`、`syncOffline`、`syncRace`、`syncLocalChanged`、`syncBadMerge`、`syncBadRemote`、`syncLocalBroken`、`syncRemoteError`、`recoveredNotFound`、`backupGone`、`badFile`、`badTakeBack`。同步没开不是错误：`run` 回 `reason:'disabled'` 且一个请求都不发。全表见 §4.9。
+- **界面**：顶栏一枚同步芯片（已同步 / 待同步 / 同步中 / N 处要拍板 / 失败），点开浮层看上次同步时间与「近 N 处已按远端解决」（每条一颗取回按钮）；护栏拦下来那一轮只给两个选择——全部按远端解决、先不动（撞车的词用设备迁移那套 diff 并排摆出来）；设置页加「双端同步」分组（开关、仓库、分支、密钥名、测试连接）。
 - **随行口径**：手机 VocabApp 改用应用内词表（D48 的「用回应用内词表」），同步把内容拉进沙盒，不再指向 Obsidian 文件夹里那份；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这两个文件，手机 Obsidian 里会出现落后的可编辑副本，建议在它的 ignore paths 里排除。api.github.com 国内直连时好时坏：手机代理若是 VPN 模式（Clash、sing-box 那类），内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，数据两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务，另行决定。
-- **现状与接续**：整条链路已落地，见 D68 与 §4.10。`sync.js` 三段（合并核心 / 传输 / 编排）、`settings.js` 的 `sync` 字段与校验、`server.js` 四条路由与触发、前端顶栏芯片与冲突浮层、设置页的「双端同步」分组、`mobile/build-nodejs.mjs` 的拷贝清单，都在仓库里；测试见 §6 的 `sync-merge.test.js` 与 `sync.test.js`（内存版假 GitHub 在 `test/fake-github.js`）。真机侧已出 APK 1.1.8 并在模拟器验过：设置页分组、芯片与浮层在 411px 下无横滚，应用内跑真 GitHub 的传输验到被 401 拒（说明内嵌 Node 连得上 api.github.com 并走完 TLS），成功推送那段仍待用户的 PAT。① 复习改版与 ③ 每日提醒仍未开工，其中 ① 的日志追加入口 `sync.appendLog` 已随本轮留好。
+- **现状与接续**：整条链路已落地，见 D68 与 §4.10。`sync.js` 三段（合并核心 / 传输 / 编排，第三份文件与「默认取远端」见 D70）、`settings.js` 的 `sync` 字段与校验、`server.js` 的 `GET /api/sync` 与 `run` / `takeback` / `test` 三条 POST、前端顶栏芯片与浮层（撞车拍板 + 按词取回）、设置页的「双端同步」分组、`mobile/build-nodejs.mjs` 的拷贝清单，都在仓库里；测试见 §6 的 `sync-merge.test.js` 与 `sync.test.js`（内存版假 GitHub 在 `test/fake-github.js`）。真机侧已出 APK 1.1.8 并在模拟器验过：设置页分组、芯片与浮层在 411px 下无横滚，应用内跑真 GitHub 的传输验到被 401 拒（说明内嵌 Node 连得上 api.github.com 并走完 TLS），成功推送那段卡在两件还没办的事上（2026-12-02 核实）。一是**令牌的仓库范围**：现有的细粒度 PAT 看不到任何私有仓库，目标仓库不在它的范围里。去令牌页把 Repository access 改成 Only select repositories 并勾上目标仓库，或重新生成一颗、把 `.env` 里的值换掉。二是**仓库名**还没报过来。两件补齐后的路：设置页配置（enabled / repo / branch / keyName，密钥名用 `.env` 里的 `GITHUB_SYNC`）→ 测试连接 → 首推；手机要等一版重新打包的 APK：装机验过的 1.1.8 是 D70 之前那版，里面没有 `srs.js` / `writing.js` 与产出清单这一路（今晚只做代码与桌面验证，没有重打包）。桌面本机的拦路层已经补掉：Watt Toolkit 的 hosts 加速把 GitHub 全域指到 127.0.0.1，本地转发器用自签根证书顶替链路，浏览器信任它而 Node 不认。现在 `VocabApp.bat` 每次启动都把这张根证书（SteamTools Certificate）导出成项目根的 `github-ca.pem` 并设 `NODE_EXTRA_CA_CERTS`，实测 api.github.com 返回 200，证书到期换发也不用再管；`.gitignore` 已排除该文件。① 与 ③ 的进展见各自小节。
 
 **③ 每日提醒——未开工**
 
@@ -595,16 +634,18 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 ```
 VocabApp\             ← 代码 + 文档 + 配置，不在 Obsidian 库里
   README.md          唯一的权威规格（本文）
-  server.js vocab.js store.js state-file.js desktop-host.js config.js settings.js ai.js cefr.js session.js sync.js dirname.js
-  public/            index.html · style.css · app.js（入口）+ js/ 十二个模块 + favicon.png
+  server.js vocab.js store.js state-file.js desktop-host.js config.js settings.js ai.js cefr.js srs.js writing.js sync.js dirname.js
+  public/            index.html · style.css · app.js（入口）+ js/ 十个模块 + favicon.png
   test/              node --test 的全部用例
   data/              cefr.json + sources/（CEFR 原始清单）
-  tools/             build-cefr-data.mjs
+  tools/             build-cefr-data.mjs · lint-imports.mjs · cdp-eval.mjs · vocab-edits/（批量改词工作台）
   mobile/            Capacitor 安卓工程（后端同一套，构建与验证见 mobile/README.md）
-  backups/           写盘前的快照（只留最近 30 份）
+  backups/           写盘前的快照（词表与产出清单各留最近 30 份）
   .env settings.json VocabApp.bat package.json LICENSE .gitignore .gitattributes
 Notes\Vocabulary.md  ← 数据真身，Obsidian 库那边只留这一个文件
 ```
+
+复习日志 `Vocabulary.srs.log` 与产出清单 `Vocabulary.writing.md` 都落在**词表所在的同一个目录**，第一次用到才建文件（D70）；同步把它们三份一起推到远端仓库。
 
 - **词表路径在设置页里填**（`settings.json` 的 `vocabFile`）：指向上面那份真身，保存后立即生效，必填。路径只有一个来源，工具目录里没有软链，也没有「两处对齐」这回事（所以第一次配置要在设置页把它填一次）。
 - **路径必须指向一个真实文件**：保存时服务端会检查，不存在就报 `badVocabFile` 驳回；留空也驳回。设置页上那条备注会写出当前的状况（「还没设置词表路径」或「找不到这个文件：…」）。
