@@ -133,7 +133,9 @@ async function applyBackfill(btn) {
   }
   try {
     const out = await api('/api/srs/backfill', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    report($('#todayFeedback'), out.changed ? `已回填 ${out.changed} 处 · 备份 ${out.backup}` : '已经对上了，没什么要写');
+    // failed 不能吞：那几处没写成，下次进来数字照样对不上，得说给你听是哪几个词。
+    const bad = (out.failed || []).length ? ` · ${out.failed.length} 处没写成（${out.failed.map((f) => f.word).join('、')}）` : '';
+    report($('#todayFeedback'), `${out.changed ? `已回填 ${out.changed} 处` : '已经对上了，没什么要写'}${out.backup ? ` · 备份 ${out.backup}` : ''}${bad}`);
     await load();
     return out.changed;
   } catch (e) {
@@ -211,6 +213,7 @@ function renderCard() {
   reveal.textContent = '看答案';
   const grades = gradeRow((g) => rate(card, g), { disabled: true });
   reveal.addEventListener('click', () => {
+    reveal.disabled = true; // 连点两下不该把这张卡揭两次（D72）
     revealed = true;
     hidden.replaceWith(senseLines([card]));
     reveal.hidden = true;

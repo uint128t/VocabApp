@@ -367,7 +367,7 @@ function fillOptions(sel, map, placeholder) {
   }
 }
 
-// 面板名只有一处来源：侧栏导航上那几项的标题文字。顶栏标题与学习/复习的文案都从这里取。
+// 面板名只有一处来源：侧栏导航上那几项的标题文字。顶栏标题与各面板的文案都从这里取。
 const PANEL_TITLE = Object.fromEntries(
   [...document.querySelectorAll('.nav-item')].map((t) => [t.dataset.panel, t.querySelector('span').textContent.trim()]),
 );

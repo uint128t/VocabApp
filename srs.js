@@ -44,8 +44,9 @@ export function replay(entries) {
   const states = new Map();
   for (const e of sorted) {
     const key = `${e.w.toLowerCase()}#${e.s}`;
-    const st = states.get(key) || { w: e.w, s: e.s, rated: 0, streak: 0, intervalDays: 0, dueAt: 0, lastTs: 0, lastG: 0 };
+    const st = states.get(key) || { w: e.w, s: e.s, rated: 0, streak: 0, intervalDays: 0, dueAt: 0, lastTs: 0, lastG: 0, firstTs: 0 };
     st.w = e.w;
+    if (!st.rated) st.firstTs = e.ts; // 今天第一次见到 = 今天介绍过（今日新词的额度按它算，D72）
     st.rated += 1;
     st.lastTs = e.ts;
     st.lastG = e.g;

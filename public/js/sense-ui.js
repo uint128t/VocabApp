@@ -1,5 +1,5 @@
 // 义项相关的公共零件：档位下拉、编辑行、答题目用的义项行、义项小标签。
-// 词表、加词、学习、复习四个面板都从这里取。
+// 词表、加词、今日这几个面板都从这里取。
 
 import { $, CEFR, api, inChunks, VOTE_BATCH } from './core.js';
 import { levelCard } from './level-card.js';
@@ -190,7 +190,7 @@ function levelTag(level) {
   return tag;
 }
 
-// 学习、复习与词表的「考这个词」共用的一行：抬头是义项编号、档位和该义项的例句，
+// 今日面板与词表的「考这个词」共用的一行：抬头是义项编号、档位和该义项的例句，
 // 下面两个输入框——英文释义，和可选的一句例句（填了才判，判不过会影响 pass）。
 function answerRow({ label, level, example }) {
   const row = document.createElement('div');

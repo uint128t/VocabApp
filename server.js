@@ -889,15 +889,17 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
 
     // 回填词表（D71）：不收参数——判据全在日志里，按下去就是「把今天评过的义项与勾选对一遍账」。
     // ≥一般 勾上、更低取消；一次写盘一份备份（逐条写会攒出几十份备份且没法回看）。
-    '/api/srs/backfill': async () => {
-      const grouped = new Map();
-      for (const it of todayBook().backfill) {
-        const key = it.word.toLowerCase();
-        if (!grouped.has(key)) grouped.set(key, { word: it.word, states: [] });
-        grouped.get(key).states.push({ index: it.sense, checked: it.to });
-      }
-      return store.enqueue(() => {
+    '/api/srs/backfill': async () =>
+      store.enqueue(() => {
+        // 判据与文本必须在同一个队列里现读：排队期间 Obsidian 可能给某个词加了一条义项，
+        // 拿排队前的快照去按序号勾，勾的就不是那条义项了（D72 修，其余写路由都是这个写法）。
         const text = store.readFile();
+        const grouped = new Map();
+        for (const it of todayBook().backfill) {
+          const key = it.word.toLowerCase();
+          if (!grouped.has(key)) grouped.set(key, { word: it.word, states: [] });
+          grouped.get(key).states.push({ index: it.sense, checked: it.to });
+        }
         const edits = [];
         const failed = [];
         let changed = 0;
@@ -914,8 +916,7 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
         if (!edits.length) return { status: 200, body: { changed, failed, backup: null, today: todayBook() } };
         const { backup } = store.writeWithBackup(applyEdits(text, edits));
         return { status: 200, body: { changed, failed, backup, today: todayBook() } };
-      });
-    },
+      }),
 
     // 周末产出：一次一批送判（D70 ⑤），写对了的那几个词顺手把档位落到 2。
     '/api/writing/judge': async (req, _url, signal) => {
@@ -928,7 +929,10 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       for (const it of items) {
         const word = readWord({ word: it?.word });
         const entry = byWord(parsed, word);
-        const sense = Number.isInteger(it?.sense) && it.sense >= 0 ? it.sense : 0;
+        // 坏 sense 不再悄悄按第一条义项判（D72，与 /api/srs/rate 同一口径）：多义词拿错义项去判
+        // 一句写得其实对的句子，会误判成 1 档并落进产出清单，比报个 400 难查得多。
+        if (it?.sense !== undefined && !(Number.isInteger(it.sense) && it.sense >= 0)) throw httpError(400, 'badSense', 'sense 只能是非负整数');
+        const sense = Number.isInteger(it?.sense) ? it.sense : 0;
         const s = entry?.senses?.[sense] || entry?.senses?.[0];
         if (!s) throw httpError(404, 'senseNotFound', `词表里没有 ${word}`);
         const sentence = typeof it.sentence === 'string' ? it.sentence.trim() : '';
@@ -1376,7 +1380,11 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       }
     } catch (e) {
       if (e.status) sendError(res, e.status, e.code, e.message, e.details);
-      else sendError(res, 500, 'internal', e.message);
+      // 词表被挪走、没权限这类原生 fs 错误原先直接端出一句系统英文（ENOENT: no such file or
+      // directory, open C:\...），而同步那一族早就包成了 syncLocalBroken。读路由也补上同一层（D72）。
+      else if (e.code === 'ENOENT' || e.code === 'EACCES' || e.code === 'EPERM') {
+        sendError(res, 422, 'localFileUnreadable', `本机那份文件读不出来（${e.code}）：${e.path || e.message}`);
+      } else sendError(res, 500, 'internal', e.message);
     }
   });
   // 交出去让调用方决定什么时候开始跑后台同步（启动一次 + 定时兜底），测试里可以不启。

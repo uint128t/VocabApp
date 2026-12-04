@@ -167,8 +167,11 @@ export function planSetNote(text, word, note) {
 }
 
 // 整段替换与删除：同步的三方合并拿它们把某一边的版本搬到画布上（与词表的 plan* 同一套路）。
+// 与 planSetLevel/planSetNote 一样先 guard：解析器都读不懂的清单不按行号动刀——合并那一步本来就
+// 会拒，但 takeBack 是直接从备份里挖一段回来往上盖，那条路没有经过合并。
 export function planReplaceBlock(text, word, block) {
   const parsed = parse(text);
+  if (parsed.errors.length) return { error: { code: 'writingBroken', message: '产出清单读不懂，先修好再动它', details: parsed.errors.slice(0, 5) } };
   const found = findBlock(parsed, word);
   if (!found) return { edits: [], noop: true, missing: true };
   return { edits: [{ type: 'replace', lineStart: found.lineStart, lineEnd: found.lineEnd, newText: blockLines(block).join('\n'), word }] };
@@ -176,6 +179,7 @@ export function planReplaceBlock(text, word, block) {
 
 export function planDeleteBlock(text, word) {
   const parsed = parse(text);
+  if (parsed.errors.length) return { error: { code: 'writingBroken', message: '产出清单读不懂，先修好再动它', details: parsed.errors.slice(0, 5) } };
   const found = findBlock(parsed, word);
   if (!found) return { edits: [], noop: true, missing: true };
   // 连段落后面那个空行一起吃掉，否则删几次就攒出一串空行。

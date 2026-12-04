@@ -36,14 +36,13 @@ export function hardestChecked(entry) {
 
 // 回填词表（D71）：日志里**今天评过**的义项，按最后一次评分对账——≥一般 该勾上，更低该取消。
 // 只算今天，是为了不去动早年手工勾的那些；判据全在日志里，所以服务重启、换台设备都算得出同一份。
-export function pendingChecks({ entries, states, now = Date.now() }) {
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  const from = dayStart.getTime();
+// 「今天」按**本地日历日**比（与界面显示的日期同一个口径），不拿进程启动时刻去划窗口——
+// 那样 00:30 重启一次服务，前一小时的评分就再也不会被回填，而那批评分已经进了到期账。
+export function pendingChecks({ entries, states, now = Date.now(), date = todayStr(now) }) {
   const byWord = new Map(entries.map((e) => [e.word.toLowerCase(), e]));
   const out = [];
   for (const st of states.values()) {
-    if (st.lastTs < from) continue;
+    if (todayStr(st.lastTs) !== date) continue;
     const e = byWord.get(String(st.w).toLowerCase());
     const sense = e && e.senses[st.s];
     if (!sense) continue;
@@ -78,9 +77,16 @@ export function computeToday({ entries, logText = '', writingText = '', now = Da
   const seenWord = (e) => senseViews(e).some((v) => rated.has(key(e.word, v.sense)));
   const uncheckedWords = entries.filter((e) => e.senses.some((s) => !s.checked) && !seenWord(e));
 
+  // 一天的额度按「今天第一次评到的词」封顶（D72）：上面那个池子会随评分缩水，只按「7 减去
+  // 今天已经介绍过的」抽，才不会评完一轮刷新又是一轮 7 个（等于没有每日量），也让两台设备
+  // 在同一天里对着同一本日志算出同样的额度。批次本身仍按日期做种子，不动评分就同一批。
+  const introduced = new Set();
+  for (const st of states.values()) if (todayStr(st.firstTs) === date) introduced.add(String(st.w).toLowerCase());
+  const quota = Math.max(0, newPerDay - introduced.size);
+
   const newWords =
     day === 'weekday'
-      ? newPicks(uncheckedWords.map((e) => e.word), date, newPerDay).map((w) => {
+      ? newPicks(uncheckedWords.map((e) => e.word), date, quota).map((w) => {
           const e = byWord(w);
           return { word: e.word, chapter: e.chapter, senses: senseViews(e).filter((v) => !v.checked) };
         })
@@ -105,7 +111,7 @@ export function computeToday({ entries, logText = '', writingText = '', now = Da
     }
   }
 
-  const backfill = pendingChecks({ entries, states, now });
+  const backfill = pendingChecks({ entries, states, now, date });
 
   const items = [];
   if (day === 'weekend') {

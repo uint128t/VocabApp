@@ -82,7 +82,7 @@ export function setVocabFileReload(fn) {
   vocabFileReload = fn;
 }
 
-// 保存设置后要让学习/复习那两个面板重新对一遍（反馈语言的默认值、可抽数量的上限）。
+// 保存设置后要让读这两样的面板重新对一遍（反馈语言的默认值、可抽数量的上限）。
 // 同 setVocabFileReload：由入口把刷新函数接进来，免得 settings-panel 反过来 import 面板。
 let panelsReload = null;
 

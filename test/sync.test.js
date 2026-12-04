@@ -286,10 +286,37 @@ test('losing the ref race refetches, merges the winner, and retries', async () =
   assert.equal(t.fake.files()[VOCAB_NAME], t.read());
 });
 
+// D72：GitHub 的 403 有两种——密钥真没权限，与次级限流（带 retry-after，秒级就恢复）。
+// 后者报成「这把密钥没有这个仓库的权限」会把人支去重配 PAT。
+test('次级限流的 403 报成「等一会儿」，不支人去重配密钥', async () => {
+  const t = setup();
+  t.fake.hooks.status = { status: 403, body: { message: 'secondary rate limit' }, headers: { 'retry-after': '45' } };
+  const r = await t.sync.run();
+  assert.equal(r.lastError.code, 'syncRateLimited');
+  assert.match(r.lastError.message, /分钟后再同步/);
+  assert.equal(t.read(), FIXTURE, '这一轮本机一个字节都不该动');
+
+  const t2 = setup();
+  t2.fake.hooks.status = { status: 403, body: { message: 'Resource not accessible by personal access token' } };
+  const r2 = await t2.sync.run();
+  assert.equal(r2.lastError.code, 'syncUnauthorized', '没有 retry-after 的 403 才是密钥没权限');
+});
+
+// D72：分支在这一刻被别处删掉时 GitHub 回 404，不是 422——那也是撞车，该重试而不是罢工。
+test('更新分支撞上 404 也按撞车重试', async () => {
+  const t = setup();
+  await t.sync.run();
+  t.write(withAngle);
+  t.fake.hooks.patchStatus = 404;
+  const r = await t.sync.run();
+  assert.equal(r.lastResult, 'ok');
+  assert.equal(r.attempt, 2, '第一轮 PATCH 撞 404，重试那一轮才落');
+  assert.ok(t.read().includes('- angle'));
+});
+
 test('losing the branch-creation race retries and lands on the first-sync gate', async () => {
   const fake = fakeGitHub({ withBranch: false });
-  fake.hooks.failCreateRef = 1;
-  fake.hooks.raceFiles = { [VOCAB_NAME]: withCover, [LOG_NAME]: '' };
+  fake.hooks.failCreateRef = 1;  fake.hooks.raceFiles = { [VOCAB_NAME]: withCover, [LOG_NAME]: '' };
   const t = setup({ fake, vocab: withAngle });
   const r = await t.sync.run();
   assert.equal(r.attempt, 2);

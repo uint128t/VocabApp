@@ -38,7 +38,8 @@ export function fakeGitHub({ files = {}, withBranch = true, repoExists = true } 
   };
   if (withBranch) put(files);
 
-  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const json = (status, body, headers) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...(headers || {}) } });
 
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
@@ -49,7 +50,7 @@ export function fakeGitHub({ files = {}, withBranch = true, repoExists = true } 
     if (hooks.status) {
       const h = hooks.status;
       hooks.status = null;
-      return json(h.status, h.body ?? {});
+      return json(h.status, h.body ?? {}, h.headers);
     }
     if (m === 'GET' && p === '/') return json(repoExists ? 200 : 404, {});
     if (m === 'GET' && p === '/git/ref/heads/main') {
@@ -79,6 +80,12 @@ export function fakeGitHub({ files = {}, withBranch = true, repoExists = true } 
       return json(201, { sha: s });
     }
     if (m === 'PATCH' && p === '/git/refs/heads/main') {
+      // 分支被别处删掉时 GitHub 回 404（不是 422）：这条也当撞车，靠上层重试（D72）
+      if (hooks.patchStatus) {
+        const s = hooks.patchStatus;
+        hooks.patchStatus = 0;
+        return json(s, { message: 'Reference does not exist' });
+      }
       if (hooks.failPatch > 0) {
         hooks.failPatch--;
         put(hooks.raceFiles || headFiles());

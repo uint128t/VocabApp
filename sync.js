@@ -295,7 +295,7 @@ export function diffCounts(base, local) {
 }
 
 // ---------------------------------------------------------------------------
-// 传输：GitHub git data API。远端是真 git 仓库，这里只碰六个端点：读 ref、读 commit、
+// 传输：GitHub git data API。远端是真 git 仓库，这里只碰七个端点：读 ref、读 commit、
 // 读文件、建 blob、建 tree、建 commit、更新 ref。每个请求带超时；错误映射成 sync* 错误码。
 // ---------------------------------------------------------------------------
 const API_BASE = 'https://api.github.com';
@@ -326,10 +326,16 @@ export function createGitHub({ repo, branch, token, fetchImpl = globalThis.fetch
     }
     if (res.status === 401) throw syncError('syncUnauthorized', 'GitHub 拒绝了这把密钥（401）');
     if (res.status === 403) {
+      // 403 有两种：密钥真的没权限，以及 GitHub 的次级限流（带 retry-after，秒级就恢复）。
+      // 后者报成「这把密钥没有这个仓库的权限」会把人支去重配 PAT，等一会儿才是对的解法。
+      const retryAfter = Number(res.headers.get('retry-after'));
       if (res.headers.get('x-ratelimit-remaining') === '0') {
         throw syncError('syncRateLimited', 'GitHub 接口额度用完了，等一会儿再同步', {
           resetAt: new Date(Number(res.headers.get('x-ratelimit-reset')) * 1000).toISOString(),
         });
+      }
+      if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        throw syncError('syncRateLimited', `GitHub 这一会儿请求太密，约 ${Math.ceil(retryAfter / 60)} 分钟后再同步`, { retryAfter });
       }
       throw syncError('syncUnauthorized', 'GitHub 拒绝了访问（403）：这把密钥没有这个仓库的权限');
     }
@@ -399,6 +405,8 @@ export function createGitHub({ repo, branch, token, fetchImpl = globalThis.fetch
     if (baseSha) {
       const u = await request('PATCH', `/git/refs/heads/${encBranch(branch)}`, { sha: cm.json.sha, force: false });
       if (u.status === 422) throw syncError('syncRace', '远端刚被别的设备更新，重试');
+      // 分支在这一刻被别处删掉时 GitHub 回 404：这也是撞车，重试那一轮会重新探 ref 并走建分支那条路
+      if (u.status === 404) throw syncError('syncRace', '远端分支刚被删掉，重试');
       if (u.status !== 200) throw syncError('syncRemoteError', `更新分支失败（${u.status}）`);
     } else {
       const u = await request('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: cm.json.sha });

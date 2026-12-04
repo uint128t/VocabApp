@@ -184,7 +184,7 @@ function renderVocab(box) {
 
     if (e.state === 'conflict') {
       row.append(diffView(e.localText, e.remoteText));
-      row.append(pickRow(`vocab-${e.section}`, '用本机的这一章', '用远端包里的这一章', { key: `vocab:${e.section}` }));
+      row.append(pickRow(`vocab-${e.section}`, '用本机的这一章', '用远端包里的这一章', { key: `vocab:${vocabKey(e.section)}` }));
     } else if (e.localText === null) {
       row.append(remoteOnlyView(e.remoteText));
       const l = document.createElement('label');
@@ -192,9 +192,9 @@ function renderVocab(box) {
       const c = document.createElement('input');
       c.type = 'checkbox';
       c.checked = true;
-      state.choices.set(`vocab:${e.section}`, 'remote');
+      state.choices.set(`vocab:${vocabKey(e.section)}`, 'remote');
       c.addEventListener('change', () => {
-        state.choices.set(`vocab:${e.section}`, c.checked ? 'remote' : 'skip');
+        state.choices.set(`vocab:${vocabKey(e.section)}`, c.checked ? 'remote' : 'skip');
         state.refresh?.();
       });
       l.append(c, document.createTextNode(' 采用远端包里的这一章'));
@@ -205,9 +205,9 @@ function renderVocab(box) {
       const c = document.createElement('input');
       c.type = 'checkbox';
       c.checked = true;
-      state.choices.set(`vocab:${e.section}`, 'local');
+      state.choices.set(`vocab:${vocabKey(e.section)}`, 'local');
       c.addEventListener('change', () => {
-        state.choices.set(`vocab:${e.section}`, c.checked ? 'local' : 'skip');
+        state.choices.set(`vocab:${vocabKey(e.section)}`, c.checked ? 'local' : 'skip');
         state.refresh?.();
       });
       l.append(c, document.createTextNode(' 保留本机这一章（远端包没有）'));
@@ -341,6 +341,10 @@ function renderKeys(box) {
 // ---------------------------------------------------------------------------
 // 应用选择：把词表按章节拼回去，设置/密钥按拍板结果合并，一次提交
 
+// 服务端把「第一个 ### 之前」那段显示成「（文件开头）」，可拼回去的时候用的是原始章节名（空串）。
+// 选择键必须按原始名存，否则开头段无论选什么都查不到、永远静默采用远端那版（D72 修）。
+const vocabKey = (section) => (section === '（文件开头）' ? '' : section);
+
 function sectionsOf(text) {
   const map = new Map();
   let current = '';
@@ -361,7 +365,7 @@ function assembleVocab() {
   const ls = sectionsOf(v.localText);
   const rs = sectionsOf(v.remoteText);
   // 全是远端且没有本机独有章节：原样用远端文本（不重排字节）
-  const allRemote = v.entries.every((e) => state.choices.get(`vocab:${e.section}`) === 'remote');
+  const allRemote = v.entries.every((e) => state.choices.get(`vocab:${vocabKey(e.section)}`) === 'remote');
   if (allRemote) return v.remoteText;
   const out = [];
   for (const [name, rtext] of rs) {
@@ -372,9 +376,11 @@ function assembleVocab() {
     out.push(text);
   }
   for (const [name, ltext] of ls) {
-    if (name === '') continue;
     const pick = state.choices.get(`vocab:${name}`);
-    if (!rs.has(name) && pick === 'local') out.push(ltext);
+    if (rs.has(name) || pick !== 'local') continue;
+    // 开头段（空章节名）要排在第一个 ### 之前，不能跟着别的章节一起往后拼
+    if (name === '') out.unshift(ltext);
+    else out.push(ltext);
   }
   return `${out.join('\n\n')}\n`;
 }

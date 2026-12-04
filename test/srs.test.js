@@ -43,6 +43,7 @@ test('回放：连评按倍率放大，时间序与写入序无关', () => {
   // 乱序写入，回放按 ts 排
   const st = replay([e('b', t + 3 * DAY, 'absorb', 0, 4), e('a', t, 'absorb', 0, 3)]).get('absorb#0');
   assert.equal(st.rated, 2);
+  assert.equal(st.firstTs, t, 'firstTs 记第一次见面那一刻（今日新词的额度按它算，D72）');
   // 3 天 → 3×2.8 = 8.4（浮点上与字面量 8.4 有亿亿分位的差，到期时间用容差断言）
   assert.ok(Math.abs(st.intervalDays - 8.4) < 1e-9);
   assert.ok(Math.abs(st.dueAt - (t + 3 * DAY + 8.4 * DAY)) < 1);

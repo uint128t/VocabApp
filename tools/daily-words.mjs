@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { loadConfig } from '../config.js';
-import { computeToday, NEW_WORDS_PER_DAY, WORDS_PER_WEEKEND } from '../today.js';
+import { computeToday, WORDS_PER_WEEKEND } from '../today.js';
 import { LOG_NAME, WRITING_NAME } from '../sync.js';
 
 // 每日提醒（§7.4 段③）：到点算一遍今日账，弹一条 Windows 通知。用完就退出，不留常驻进程，
@@ -63,13 +63,13 @@ if (Number.isNaN(now)) {
   console.error(`--date 要写成 YYYY-MM-DD，收到的是「${dayArg}」。`);
   process.exit(2);
 }
+// 剂量只认 today.js 里的常量（D72）：settings.js 不认 newWordsPerDay 这类私有键，手塞进去
+// 下一次保存设置就被抹掉——真留个后门只会让「通知说 5 个、面板给 7 个」这种分叉出现。
 const book = computeToday({
   entries,
   logText: read(path.join(dir, LOG_NAME)),
   writingText: read(path.join(dir, WRITING_NAME)),
   now,
-  newPerDay: Number(settings.newWordsPerDay) || NEW_WORDS_PER_DAY,
-  perWeekend: Number(settings.wordsPerWeekend) || WORDS_PER_WEEKEND,
 });
 const { counts } = book;
 const words = (list, n = 5) => list.slice(0, n).map((x) => x.word).join('、') || '（无）';
@@ -95,19 +95,21 @@ if (process.platform !== 'win32') {
   console.error('这个脚本只会弹 Windows 通知；别的系统请自己接 notify-send 之类的。');
   process.exit(1);
 }
-// 只走 WinRT 的 ToastNotificationManager，参数全部走环境变量传进去：词表里的内容永不拼进命令文本。
+// 只走 WinRT 的 ToastNotificationManager。整段 XML 在 Node 里拼好、转义好，用一条环境变量递进去，
+// 命令文本里既不出现词表内容、也不出现需要给 PowerShell 转义的引号（PowerShell 认 `"` 不认 `\"`，
+// 早先那版把 `\"` 写进脚本，-Command 一解析就报「Unexpected token」，通知从来没弹出来过）。
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const xml = `<toast><visual><binding template="ToastGeneric"><text>${esc(title)}</text><text>${esc(body)}</text></binding></visual></toast>`;
 const ps = [
-  '[Environment]::SetEnvironmentVariable("VOCAB_DAILY_TITLE", $env:VOCAB_DAILY_TITLE, "Process")',
-  '[Environment]::SetEnvironmentVariable("VOCAB_DAILY_BODY", $env:VOCAB_DAILY_BODY, "Process")',
   '$t = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]',
   '$u = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]',
   '$x = New-Object $u',
-  '$x.LoadXml(("<toast><visual><binding template=\\"ToastGeneric\\"><text>" + $env:VOCAB_DAILY_TITLE + "</text><text>" + $env:VOCAB_DAILY_BODY + "</text></binding></visual></toast>"))',
+  '$x.LoadXml([Environment]::GetEnvironmentVariable("VOCAB_DAILY_XML"))',
   '$t.CreateToastNotifier().Show((New-Object $t $x))',
 ].join('; ');
 const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
   stdio: 'inherit',
-  env: { ...process.env, VOCAB_DAILY_TITLE: title, VOCAB_DAILY_BODY: body },
+  env: { ...process.env, VOCAB_DAILY_XML: xml },
   windowsHide: true,
   timeout: 20000,
 });

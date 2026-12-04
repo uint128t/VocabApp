@@ -9,6 +9,7 @@ import { createStore } from '../store.js';
 import { createStateFile } from '../state-file.js';
 import { createSettings } from '../settings.js';
 import { LOG_NAME, WRITING_NAME } from '../sync.js';
+import { computeToday } from '../today.js';
 
 // D70 的两条流各有一套账：工作日读词表 + 复习日志算再认，周末读产出清单算练习。
 // 这里把时钟钉死，好让「今天该见哪几个词」在测试里是可复现的。
@@ -299,4 +300,35 @@ test('产出清单被手写坏了：读的时候报数，写的时候拒绝', as
   assert.equal(body.writing.errors, 1);
   const out = await post(h.base, '/api/writing/set', { word: 'crumble', level: 1 });
   assert.equal(out.body.error.code, 'writingBroken');
+});
+
+// D72：每日量按「今天第一次评到的词」封顶。以前是每次刷新从当前池子重抽 7，
+// 池子随评分缩水 → 评完一轮再来一轮，「每天 7 个」这条根本不存在。
+test('当天的新词额度评完就见底：刷新不再抽第二批', async () => {
+  const pool = ['absorb', 'anchor', 'angle', 'apple', 'ballpoint', 'cover', 'ease', 'faint', 'indeed', 'tear'];
+  const entries = pool.map((w) => ({ word: w, chapter: 'A', senses: [{ level: 'B1', definition: `d ${w}`, chinese: null, example: `E ${w}.`, checked: false, index: 0 }] }));
+  const t = WEDNESDAY;
+  const first = computeToday({ entries, logText: '', now: t });
+  assert.equal(first.newWords.length, 7, '没评过 → 抽满 7');
+  // 评掉 7 个（今天第一次见）→ 额度见底
+  const rated = first.newWords.map((n, i) => ({ id: `q${i}`, ts: t - (i + 1) * 60_000, w: n.word, s: 0, g: 3 }));
+  const second = computeToday({ entries, logText: rated.map((r) => JSON.stringify(r)).join('\n'), now: t });
+  assert.equal(second.newWords.length, 0, '今天已经介绍过 7 个 → 不再给新词');
+  // 只评 3 个 → 还能补 4
+  const three = computeToday({ entries, logText: rated.slice(0, 3).map((r) => JSON.stringify(r)).join('\n'), now: t });
+  assert.equal(three.newWords.length, 4, '补到 7 就停');
+  // 同一本日志、同一句话：两台设备算出的额度一样（评过的词不算新词）
+  assert.deepEqual(three.newWords.map((w) => w.word), computeToday({ entries, logText: rated.slice(0, 3).map((r) => JSON.stringify(r)).join('\n'), now: t }).newWords.map((w) => w.word));
+  // 昨天评的不占今天的额度
+  const yesteryard = computeToday({ entries, logText: rated.map((r) => JSON.stringify({ ...r, ts: r.ts - DAY })).join('\n'), now: t });
+  assert.equal(yesteryard.newWords.length, 3, '额度是满的 7，但那 7 个已经进复习账、不在池子里了 → 只剩池子剩下的 3 个');
+});
+
+// D72：坏 sense 不再悄悄按第一条义项判
+test('判定交来坏 sense 直接 400，不拿第一条义项去判第二三句', async () => {
+  const h = await start(FIXTURE, { at: SATURDAY, ai: produceAi([{ word: 'crumble', sense: 1, pass: true, level: 2, reason: '', suggestion: '' }]) });
+  const out = await post(h.base, '/api/writing/judge', { items: [{ word: 'crumble', sense: -1, sentence: 'The wall crumbled.' }] });
+  assert.equal(out.body.error.code, 'badSense');
+  const ok = await post(h.base, '/api/writing/judge', { items: [{ word: 'crumble', sense: 1, sentence: 'Their lead crumbled.' }] });
+  assert.equal(ok.status, 200);
 });

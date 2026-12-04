@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parse, serialize, findBlock, planSetLevel, planSetNote, applyWritingEdits, dayKind, todayStr, LEVELS } from '../writing.js';
+import { parse, serialize, findBlock, planSetLevel, planSetNote, applyWritingEdits, planReplaceBlock, planDeleteBlock, dayKind, todayStr, LEVELS } from '../writing.js';
 
 const CANON = ['## absorb', '- 档 2 · 上次 2026-12-05', '- 批注：absorb information 常用', '', '## crumble', '- 档 1 · 上次 2026-12-06'].join('\n') + '\n';
 
@@ -99,6 +99,20 @@ test('一次改多段不互相位移', () => {
   const { blocks } = parse(text);
   assert.equal(blocks[0].level, 3);
   assert.equal(blocks[1].note, '补一句');
+});
+
+test('整段替换与删除也不在被读坏的清单上动刀（D72）', () => {
+  const broken = '## absorb\n- 看不懂的一行\n';
+  for (const plan of [planReplaceBlock(broken, 'absorb', { word: 'absorb', level: 2, date: '2026-12-04', note: null }), planDeleteBlock(broken, 'absorb')]) {
+    assert.equal(plan.error.code, 'writingBroken', '解析器都读不懂就别按行号盖写');
+    assert.equal(plan.edits, undefined);
+  }
+  // 读得懂就照旧干活
+  const ok = planReplaceBlock(CANON, 'absorb', { word: 'absorb', level: 3, date: '2026-12-04', note: '写过' });
+  assert.ok(!ok.error);
+  assert.match(applyWritingEdits(CANON, ok.edits), /- 档 3 · 上次 2026-12-04/);
+  const del = planDeleteBlock(CANON, 'absorb');
+  assert.match(applyWritingEdits(CANON, del.edits), /^## crumble/);
 });
 
 test('档位常量与星期口径', () => {
