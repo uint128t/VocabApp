@@ -580,8 +580,8 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 
 ### 7.3 待办
 
-1. **接上真远端**：两件都在用户手上——细粒度 PAT 的仓库范围（现在看不到任何私有仓库）与私有仓库的名字。补齐后桌面走「设置 → 双端同步 → 测试连接 → 首推」，手机要先重打包一版 APK（装机验过的 1.1.8 是 D70 之前那版，没有今日与产出这一路）。
-2. **每日提醒**：桌面侧的 `tools/daily-words.mjs` 未开工，安卓侧要加 `@capacitor/local-notifications` 与两个权限，见 §7.4 段③。
+1. **接上真远端**：私有仓库 `uint128t/VocabSync` 与它的 Repository access 都定好了，只剩令牌 Permissions 里那一条 **Contents: Read & write**（见 §7.4 段② 的接续）。补完桌面走「设置 → 双端同步 → 测试连接 → 首推」，手机要先重打包一版 APK（装机验过的 1.1.8 是 D70 之前那版，没有今日与产出这一路）。
+2. **每日提醒**：桌面侧的 `tools/daily-words.mjs`（含 `.vbs` 入口、`--notify` 走系统 toast）已落地，没做的只剩「真弹一次」与计划任务登记这两步系统级动作；安卓侧要加 `@capacitor/local-notifications` 与两个权限，见 §7.4 段③。钟点仍未报数。
 3. **实跑一轮「今日」与「重定档位」**：勾选状态里相当一部分是早年手工勾的，用今日那页按实际表现重校最划算；档位同理，D28 做完了，值得挑一批「参考词表未收录」的词过一轮。
 4. **档位依据没有落进 markdown**，所以「一个词里只有某条义项没被参考覆盖」这种情况查不出来，D28 的复判候选只能按「整词都不在参考词表里」来近似。要把口径做准，得先决定档位依据是否值得写进数据格式（改了格式就牵动解析与全部存量条目）。
 5. **闭卷点评是「尽量不泄密」**：提示词自报与机械比对两道闸都失手时仍可能漏出一句（机械比对挡不住中文意译，而真正的把关靠模型自报）。真在意就在提示词里把 `suggestion` 的禁区再收紧，代价是点评变得更少、更模板化。
@@ -605,7 +605,7 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 - 周末只练产出：`GET /api/today` 在周六周日给 6 个词（跳过档 3），不抽新词、不排到期；工作日整段不出现产出题，再认流不被自评拖慢。
 - 两条写入口：`POST /api/writing/judge`（一批一次送模型，严格在搭配或词性不对时给 1，写对的自动落 2 档，模型漏答的标 `unparsed` 交回队列）与 `POST /api/writing/set`（点「这篇里我用过它」落 3 档、批注随手改）。
 - 「强制使用清单」只在 app 里现算现看、一键复制，一个字节都不落盘（用户：「不用留痕，app 里可见即可」）。
-- **现状与接续**：`writing.js`、两条路由、面板的周末段都在仓库里；测试见 `writing.test.js`（12）与 `today.test.js` 的周末用例。远端仓库里目前只有词表与日志两个文件，产出清单要等首推；同步对「远端没这个文件」的处理已经是「本机那版原样留着并推上去」，不会把本机写好的段落清空。
+- **现状与接续**：`writing.js`、两条路由、面板的周末段都在仓库里；测试见 `writing.test.js`（12）与 `today.test.js` 的周末用例。真远端至今没成功推过（私有仓库 `uint128t/VocabSync` 已建，密钥的 Contents 读写权限待补），所以产出清单还没在远端露过面；同步对「远端没这个文件」的处理是「本机那版原样留着并推上去」，不会把本机写好的段落清空。
 
 **② 双端同步——已落地（D68，2026-12-01）**
 
@@ -618,8 +618,8 @@ VOCAB_KEY_ZHIPU=<智谱的 key>
 - **触发**：启动 3 秒后跑一次；每条 POST 完成后比一次指纹，脏了排 8 秒防抖（改动即同步）；进程活着时每 20 秒兜一次外部编辑（Obsidian 手改）；手机切后台用 `keepalive` 的 fetch 推一次；失败退避 1 分 → 5 分 → 15 分 → 之后每小时。手动只留一个「立即同步」。
 - **接口与错误码**：`GET /api/sync`、`POST /api/sync/run`（带 `first` / `force`）、`POST /api/sync/takeback`、`POST /api/sync/test`；`syncNoRepo`、`syncUnauthorized`、`syncRateLimited`、`syncOffline`、`syncRace`、`syncLocalChanged`、`syncBadMerge`、`syncBadRemote`、`syncLocalBroken`、`syncRemoteError`、`recoveredNotFound`、`backupGone`、`badFile`、`badTakeBack`。同步没开不是错误：`run` 回 `reason:'disabled'` 且一个请求都不发。全表见 §4.9。
 - **界面**：顶栏一枚同步芯片（已同步 / 待同步 / 同步中 / N 处要拍板 / 失败），点开浮层看上次同步时间与「近 N 处已按远端解决」（每条一颗取回按钮）；护栏拦下来那一轮只给两个选择——全部按远端解决、先不动（撞车的词用设备迁移那套 diff 并排摆出来）；设置页加「双端同步」分组（开关、仓库、分支、密钥名、测试连接）。
-- **随行口径**：手机 VocabApp 改用应用内词表（D48 的「用回应用内词表」），同步把内容拉进沙盒，不再指向 Obsidian 文件夹里那份；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这两个文件，手机 Obsidian 里会出现落后的可编辑副本，建议在它的 ignore paths 里排除。api.github.com 国内直连时好时坏：手机代理若是 VPN 模式（Clash、sing-box 那类），内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，数据两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务，另行决定。
-- **现状与接续**：整条链路已落地，见 D68 与 §4.10。`sync.js` 三段（合并核心 / 传输 / 编排，第三份文件与「默认取远端」见 D70）、`settings.js` 的 `sync` 字段与校验、`server.js` 的 `GET /api/sync` 与 `run` / `takeback` / `test` 三条 POST、前端顶栏芯片与浮层（撞车拍板 + 按词取回）、设置页的「双端同步」分组、`mobile/build-nodejs.mjs` 的拷贝清单，都在仓库里；测试见 §6 的 `sync-merge.test.js` 与 `sync.test.js`（内存版假 GitHub 在 `test/fake-github.js`）。真机侧已出 APK 1.1.8 并在模拟器验过：设置页分组、芯片与浮层在 411px 下无横滚，应用内跑真 GitHub 的传输验到被 401 拒（说明内嵌 Node 连得上 api.github.com 并走完 TLS），成功推送那段卡在两件还没办的事上（2026-12-02 核实）。一是**令牌的仓库范围**：现有的细粒度 PAT 看不到任何私有仓库，目标仓库不在它的范围里。去令牌页把 Repository access 改成 Only select repositories 并勾上目标仓库，或重新生成一颗、把 `.env` 里的值换掉。二是**仓库名**还没报过来。两件补齐后的路：设置页配置（enabled / repo / branch / keyName，密钥名用 `.env` 里的 `GITHUB_SYNC`）→ 测试连接 → 首推；手机要等一版重新打包的 APK：装机验过的 1.1.8 是 D70 之前那版，里面没有 `srs.js` / `writing.js` 与产出清单这一路（今晚只做代码与桌面验证，没有重打包）。桌面本机的拦路层已经补掉：Watt Toolkit 的 hosts 加速把 GitHub 全域指到 127.0.0.1，本地转发器用自签根证书顶替链路，浏览器信任它而 Node 不认。现在 `VocabApp.bat` 每次启动都把这张根证书（SteamTools Certificate）导出成项目根的 `github-ca.pem` 并设 `NODE_EXTRA_CA_CERTS`，实测 api.github.com 返回 200，证书到期换发也不用再管；`.gitignore` 已排除该文件。① 与 ③ 的进展见各自小节。
+- **随行口径**：手机 VocabApp 改用应用内词表（D48 的「用回应用内词表」），同步把内容拉进沙盒，不再指向 Obsidian 文件夹里那份；电脑 Obsidian 里那份照常手改、照常同步。手机上 remotely-save 若继续同步这三个文件，手机 Obsidian 里会出现落后的可编辑副本，建议在它的 ignore paths 里排除。api.github.com 国内直连时好时坏：手机代理若是 VPN 模式（Clash、sing-box 那类），内嵌 Node 的请求自动进隧道，Wi-Fi 代理模式则不通；同步是异步的，失败只是晚点同步，数据两边都在。电脑服务没开时电脑这端就不同步——要常驻得开机拉起服务，另行决定。
+- **现状与接续**：整条链路已落地，见 D68 与 §4.10。`sync.js` 三段（合并核心 / 传输 / 编排，第三份文件与「默认取远端」见 D70）、`settings.js` 的 `sync` 字段与校验、`server.js` 的 `GET /api/sync` 与 `run` / `takeback` / `test` 三条 POST、前端顶栏芯片与浮层（撞车拍板 + 按词取回）、设置页的「双端同步」分组、`mobile/build-nodejs.mjs` 的拷贝清单，都在仓库里；测试见 §6 的 `sync-merge.test.js` 与 `sync.test.js`（内存版假 GitHub 在 `test/fake-github.js`）。真机侧已出 APK 1.1.8 并在模拟器验过：设置页分组、芯片与浮层在 411px 下无横滚，应用内跑真 GitHub 的传输验到被 401 拒（说明内嵌 Node 连得上 api.github.com 并走完 TLS），成功推送那段只剩一件没办（2026-12-04 核实）：**令牌的权限表还是空的**。目标仓库已定 `uint128t/VocabSync`（私有），令牌 `GITHUB_SYNC` 的 Repository access 也已经改成 Only select repositories 并勾上它，但 Permissions 里 Repositories 计数为 0——实测这把令牌本身有效（`/rate_limit` 回 200），而 `GET /repos/uint128t/VocabSync` 与 `git/ref/heads/main` 一律回 404，正是「仓库不在授权范围里」的那种 404。去令牌页 Add permissions → Repository permissions → **Contents: Read & write**（探测仓库那一下用的 Metadata 会自动带上，别的都不必勾）→ Update；编辑权限不换令牌串，`.env` 里那行不用动。之后的路：设置页配置（enabled / repo / branch / keyName，密钥名用 `.env` 里的 `GITHUB_SYNC`）→ 测试连接 → 首推；手机要等一版重新打包的 APK：装机验过的 1.1.8 是 D70 之前那版，里面没有 `srs.js` / `writing.js` 与产出清单这一路（今晚只做代码与桌面验证，没有重打包）。桌面本机的拦路层已经补掉：Watt Toolkit 的 hosts 加速把 GitHub 全域指到 127.0.0.1，本地转发器用自签根证书顶替链路，浏览器信任它而 Node 不认。现在 `VocabApp.bat` 每次启动都把这张根证书（SteamTools Certificate）导出成项目根的 `github-ca.pem` 并设 `NODE_EXTRA_CA_CERTS`，实测 api.github.com 返回 200，证书到期换发也不用再管；`.gitignore` 已排除该文件。① 与 ③ 的进展见各自小节。
 
 **③ 每日提醒——桌面这一半已落地（2026-12-03），安卓未开工**
 
