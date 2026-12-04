@@ -8,7 +8,7 @@
 
 `node --test` 是全部测试，288 条。
 
-这份文档是唯一权威规格：数据格式、决策记录（D1–D69）、模块接口、AI 契约、本地 API、配置密钥、测试与踩坑，全在里面。接手时读完这一份就够了。它合并了早先的 `Vocabulary-app-design.md`、`Vocabulary-format.md`、`Vocabulary-app-handoff.md`，那三份已经删除。
+这份文档是唯一权威规格：数据格式、决策记录（D1–D72）、模块接口、AI 契约、本地 API、配置密钥、测试与踩坑，全在里面。接手时读完这一份就够了。它合并了早先的 `Vocabulary-app-design.md`、`Vocabulary-format.md`、`Vocabulary-app-handoff.md`，那三份已经删除。
 
 ---
 
@@ -662,6 +662,7 @@ Notes\Vocabulary.md  ← 数据真身，Obsidian 库那边只留这一个文件
 - **这是 git 仓库，远端在 GitHub**：`github.com/uint128t/VocabApp`，**公开**。公开前做过两件事：① **历史**——Oxford 两份源文件与由它们构建的历版 `cefr.json`，从初始提交起都在 git 历史里，用 `git filter-repo` 摘干净了（`--invert-paths` 那四个路径），重建的 `cefr.json` 作为新提交放回来；② **署名与许可**——`LICENSE` 是 MIT，**只管代码**；`data/` 下是第三方数据的衍生作品，按来源各自的条款走（CEFR-J 须注明出处、Octanove 与词频表 CC BY-SA 4.0，所以 `data/cefr.json` 按 CC BY-SA 4.0 分发），逐条列在 §4.5。`.gitignore` 挡掉 `.env`、`settings.json`、`backups/`、`.state/` 和 `Vocabulary.md`（最后这条是历史遗留：早先在工具目录放软链，现在路径在设置里，留着它防的是「有人在目录里放了一份副本被误提交」）。`.gitattributes` 把换行钉成 LF（`data/sources/*.csv` 参与 `cefr.json` 构建，换行飘了数值会变），`VocabApp.bat` 单独用 CRLF。推送认证走 Git Credential Manager，本机已装，第一次推会弹窗选账号。
 - **代码仓库与同步仓库是两个东西**（D68）：上面那个 `uint128t/VocabApp` 是公开的代码库，跟同步无关；同步指向的是设置页里填的那个私有仓库，它根目录只有 `Vocabulary.md` 与 `Vocabulary.srs.log`，本目录里不会因此多出任何 `.git`。词表真身仍在 Obsidian 库，同步仓库里那份是它的远端副本。
 - **数据那边是 Obsidian 库**：你会同时手改 `Vocabulary.md`，所以 §2.7 的「外科手术式行编辑」不能省。
+- **`git push` 走 HTTP/2 会被本机加速链掐掉**（`Recv failure: Connection was reset` / `Failed to connect to github.com:443`，同一时刻 `curl https://github.com/` 却是 200）。加 `-c http.version=HTTP/1.1` 一次就过；别以为是密钥或网络断了。
 - **Bash 工具的默认 cwd 指向已失效的旧 OneDrive 路径**，调用 Bash 必须显式传工作目录，通常就是本目录。
 - 权限层（auto mode）会拦：shell 里明文带 key、写含密钥的文件、用 `..` 相对路径访问 vault 内文件。绕行办法是绝对路径加 `.env` 由服务端读取。
 - 正则里的 `\u` 转义会在写文件时塌成字面字符，判断 CJK 区间请用码点数值比较（见 `vocab.js` 的 `CJK_RANGES`）。
