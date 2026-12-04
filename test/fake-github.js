@@ -52,7 +52,11 @@ export function fakeGitHub({ files = {}, withBranch = true, repoExists = true } 
       return json(h.status, h.body ?? {});
     }
     if (m === 'GET' && p === '/') return json(repoExists ? 200 : 404, {});
-    if (m === 'GET' && p === '/git/ref/heads/main') return branch ? json(200, { object: { sha: branch } }) : json(404, {});
+    if (m === 'GET' && p === '/git/ref/heads/main') {
+      if (branch) return json(200, { object: { sha: branch } });
+      // 真 GitHub 的口径：仓库有提交但没这个分支 → 404；仓库一次提交都没有 → 409
+      return repoExists ? json(409, { message: 'Git Repository is empty.' }) : json(404, {});
+    }
     if (m === 'GET' && p.startsWith('/git/commits/')) {
       const c = commits.get(p.slice('/git/commits/'.length));
       return c ? json(200, { tree: { sha: c.tree } }) : json(404, {});

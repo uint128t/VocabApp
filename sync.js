@@ -352,6 +352,9 @@ export function createGitHub({ repo, branch, token, fetchImpl = globalThis.fetch
   async function getRef() {
     const r = await request('GET', `/git/ref/heads/${encBranch(branch)}`);
     if (r.status === 200) return { sha: r.json.object.sha };
+    // 仓库一次提交都没有时，GitHub 回的是 409「Git Repository is empty」而不是 404；
+    // 这个码只有看得见仓库的密钥才拿得到，看不见的一律 404，所以不必再 ping。
+    if (r.status === 409) return null;
     if (r.status === 404) {
       if (await ping()) return null;
       throw syncError('syncNoRepo', `找不到仓库 ${repo}，或这把密钥看不到它`);
