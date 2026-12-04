@@ -18,3 +18,9 @@ Desktop.ini
 
 # 设备包导入的补充密钥（工具生成，勿提交）
 keys.json
+
+# Watt Toolkit 加速链的根证书（导出给 Node 验证 GitHub 同步的链，本机专用）
+github-ca.pem
+
+# 自主夜跑的回收区（一律移入不删，本机专用）
+.trash/

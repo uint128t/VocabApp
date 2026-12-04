@@ -27,6 +27,13 @@ if not errorlevel 1 (
 )
 
 echo [i] Starting VocabApp on port %PORT% ...
+
+rem Watt Toolkit's hosts-mode accelerator MITMs GitHub TLS with its own root
+rem cert (trusted by Windows, not by Node). Export it to github-ca.pem so the
+rem GitHub sync can verify the chain; harmless when the accelerator is off.
+powershell -NoProfile -ExecutionPolicy Bypass -Command="$c = Get-ChildItem Cert:\CurrentUser\Root -ErrorAction SilentlyContinue | Where-Object { $_.Subject -like '*SteamTools*' } | Select-Object -First 1; if ($c) { [IO.File]::WriteAllText('%~dp0github-ca.pem', '-----BEGIN CERTIFICATE-----' + [char]13 + [char]10 + [Convert]::ToBase64String($c.RawData, 'InsertLineBreaks') + [char]13 + [char]10 + '-----END CERTIFICATE-----' + [char]13 + [char]10) }"
+if exist "%~dp0github-ca.pem" set "NODE_EXTRA_CA_CERTS=%~dp0github-ca.pem"
+
 start "VocabApp" cmd /k "node server.js"
 
 node -e "const u='http://127.0.0.1:'+process.argv[1]+'/api/settings';(async()=>{for(let i=0;i<40;i++){try{if((await fetch(u)).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,300))}process.exit(1)})()" %PORT%
