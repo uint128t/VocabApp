@@ -1,7 +1,8 @@
 import { $, api, toast, report, fitChrome } from './core.js';
 
 // 今日面板（D70）：一条流只做一件事。
-// 工作日走再认——新词先摊开看一遍再打分，到期的先回想、点「看答案」才揭示，攒够间隔的批量勾掌握；
+// 工作日走再认——新词先摊开看一遍再打分，到期的先回想、点「看答案」才揭示；评分先记进复习日志，
+// 跑完这一轮再一次性回填词表的勾选（D71：今天评过的义项，≥一般 勾上、更低取消）。
 // 周末走产出——6 个词各写一句英文，AI 按书面搭配与词性判，判对落 2 档，3 档（用进过自己作文）只能手点。
 // 全程一次一张卡，按下去就地换下一张：「没有反馈」和「功能坏了」在他眼里是同一件事。
 
@@ -103,61 +104,79 @@ function renderProgress() {
   if (totals.newWords) bits.push(`新词 ${totals.newWords - news}/${totals.newWords}`);
   if (totals.due) bits.push(`到期 ${totals.due - dues}/${totals.due}`);
   $('#todayProgress').textContent = bits.join(' · ');
-  if (book && !left.length) {
+  const drained = !left.length || (finished && cursor >= queue.length);
+  if (book && drained) {
     const done = [];
-    if (totals.newWords) done.push(`${totals.newWords} 个新词`);
-    if (totals.due) done.push(`${totals.due} 条到期`);
+    const from = finished || { ...totals };
+    if (from.newWords) done.push(`${from.newWords} 个新词`);
+    if (from.due) done.push(`${from.due} 条到期`);
+    const pending = book.backfill ? book.backfill.length : 0;
     $('#todayDone').hidden = !done.length;
-    $('#todayDone').textContent = done.length ? `${done.join('与')}都过了一轮。${book.promotions.length ? '下面那批可以勾掌握了。' : '今天没有可标记掌握的。'}` : '';
+    $('#todayDone').textContent = done.length
+      ? `${done.join('与')}都过了一轮${from.backfilled ? `，顺手回填词表 ${from.backfilled} 处` : ''}。${pending ? `还有 ${pending} 条没对上，下面点一下。` : '词表的勾选与今天的答案已经对上。'}`
+      : '';
   } else {
     $('#todayDone').hidden = true;
   }
 }
 
-function renderPromote() {
-  const box = $('#todayPromote');
+let writingBack = false;
+// 跑完一轮后 totals 会被下一次 load() 归零，总结那行也跟着没了——留个快照，收轮的话要说给你听。
+let finished = null;
+
+async function applyBackfill(btn) {
+  if (writingBack) return null;
+  writingBack = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '正在写盘…';
+  }
+  try {
+    const out = await api('/api/srs/backfill', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    report($('#todayFeedback'), out.changed ? `已回填 ${out.changed} 处 · 备份 ${out.backup}` : '已经对上了，没什么要写');
+    await load();
+    return out.changed;
+  } catch (e) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '回填词表';
+    }
+    report($('#todayFeedback'), e.message, true);
+    return null;
+  } finally {
+    writingBack = false;
+  }
+}
+
+function renderBackfill() {
+  const box = $('#todayBackfill');
   box.textContent = '';
-  if (!book || !book.promotions.length) {
+  const items = (book && book.backfill) || [];
+  if (day() === 'weekend' || !items.length) {
     box.hidden = true;
     return;
   }
   box.hidden = false;
   const title = document.createElement('p');
   title.className = 'job-line';
-  title.textContent = `可标记掌握 ${book.promotions.length} 条（间隔都够 30 天了）`;
+  title.textContent = `回填词表 ${items.length} 处（今天评过的按最后一次评分对账：≥一般 勾上，更低取消）`;
   box.appendChild(title);
   const list = document.createElement('ul');
   list.className = 'today-chips';
-  for (const p of book.promotions) {
+  for (const it of items) {
     const li = document.createElement('li');
     const b = document.createElement('b');
-    b.textContent = p.word;
+    b.textContent = it.word;
     li.appendChild(b);
-    li.append(document.createTextNode(` · 第 ${p.sense + 1} 条 · 间隔 ${Math.floor(p.intervalDays)} 天`));
+    li.append(document.createTextNode(` · 第 ${it.sense + 1} 条 · ${it.to ? '勾上' : '取消'}`));
     list.appendChild(li);
   }
   box.appendChild(list);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'btn primary';
-  btn.textContent = '勾上这些义项';
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    btn.textContent = '正在写盘…';
-    try {
-      const out = await api('/api/srs/promote', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ items: book.promotions.map((p) => ({ word: p.word, sense: p.sense })) }),
-      });
-      report($('#todayFeedback'), `已勾 ${out.changed} 条 · 备份 ${out.backup || '无需写盘'}`);
-      await load();
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = '勾上这些义项';
-      report($('#todayFeedback'), e.message, true);
-    }
-  });
+  btn.textContent = '回填词表';
+  btn.addEventListener('click', () => applyBackfill(btn));
   box.appendChild(btn);
 }
 
@@ -167,7 +186,7 @@ function renderCard() {
   box.hidden = true;
   revealed = false;
   renderProgress();
-  renderPromote();
+  renderBackfill();
   const card = queue[cursor];
   if (!card) return;
   box.hidden = false;
@@ -177,12 +196,13 @@ function renderCard() {
     box.appendChild(senseLines(card.senses));
     const tip = document.createElement('p');
     tip.className = 'hint';
-    tip.textContent = '这个评分记在这条词的每条未勾义项上；按「轻松」就是三天后再见。';
+    tip.textContent = '这个评分记在这条词的每条未勾义项上；按「轻松」就是七天后再见，收这一轮时它会被勾上。';
     box.appendChild(tip);
     box.appendChild(gradeRow((g) => rate(card, g)));
     return;
   }
-  box.appendChild(head(card.word, card.chapter, card.missed ? '从没评上过 · 先补个分' : `间隔 ${Math.floor(card.intervalDays)} 天 · 上次${['', '重来', '困难', '一般', '轻松'][card.lastG] || '没评'}`));
+  const when = card.missed ? '从没评上过 · 先补个分' : `间隔 ${Math.floor(card.intervalDays)} 天 · 上次${['', '重来', '困难', '一般', '轻松'][card.lastG] || '没评'}`;
+  box.appendChild(head(card.word, card.chapter, card.checked ? `${when} · 已勾，评砸了会自己取消` : when));
   const hidden = senseLines([card], { hide: true });
   box.appendChild(hidden);
   const reveal = document.createElement('button');
@@ -216,8 +236,15 @@ async function rate(card, grade) {
       book = { ...book, day: out.day };
     }
     cursor += 1;
+    const closed = cursor >= queue.length;
+    if (closed) finished = { newWords: totals.newWords, due: totals.due };
     renderCard();
-    if (cursor >= queue.length) await load();
+    if (closed) {
+      // 收这一轮就回填：写了几处进总结行，备份是哪份走 toast（D49 的收尾口径）。
+      const changed = await applyBackfill();
+      if (changed) finished.backfilled = changed;
+      renderProgress();
+    }
   } catch (e) {
     for (const b of btns) b.disabled = false;
     report($('#todayFeedback'), `${card.word} 没记上：${e.message}`, true);
@@ -392,7 +419,7 @@ async function load() {
     book = null;
     cardBox.hidden = true;
     $('#todayWriting').hidden = true;
-    $('#todayPromote').hidden = true;
+    $('#todayBackfill').hidden = true;
     $('#todayDone').hidden = true;
     $('#todayDay').textContent = '';
     $('#todayProgress').textContent = '';
@@ -403,13 +430,14 @@ async function load() {
   $('#todayHint').textContent =
     book.day === 'weekend'
       ? '周末不抽新词：给每个词写一句英文，模型按书面搭配与词性判。判对进 2 档，用进过自己的作文由你点到 3 档。'
-      : '工作日只管认不认识：新词看一眼打个分，到期的先回想再揭示。评分只写进复习日志，词表不动。';
+      : '工作日只管认不认识：新词看一眼打个分，到期的先回想再揭示。评分先记进复习日志，这一轮跑完再一次性回填词表的勾选。';
   // 周末不排再认卡：接口照样算出到期与余额（数据层不藏），界面只是不催——欠的留到周一还。
   queue =
     book.day === 'weekend'
       ? []
       : [...book.newWords.map((w) => ({ kind: 'new', ...w })), ...book.due.map((d) => ({ kind: 'due', ...d }))];
   totals = { newWords: queue.filter((c) => c.kind === 'new').length, due: queue.filter((c) => c.kind === 'due').length };
+  if (totals.newWords || totals.due) finished = null;
   cursor = 0;
   renderCard();
   renderWriting();

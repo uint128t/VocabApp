@@ -156,35 +156,54 @@ test('自评合法就追加一行日志，回下一张该见的卡；非法值�
   assert.equal(again.body.due.length, 0, '刚评过，7 天后再见');
 });
 
-test('可标记掌握：间隔够久且最近一次至少「一般」才列进来，勾上一次写盘一份备份', async () => {
+test('回填词表：今天评过的一般与轻松勾上、困难与重来取消，一次写盘一份备份', async () => {
   const h = await start();
   const t = h.at;
   h.seedLog([
-    { id: 'a1', ts: t - 20 * DAY, w: 'ballpoint', s: 0, g: 4 },
-    { id: 'a2', ts: t - 13 * DAY, w: 'ballpoint', s: 0, g: 4 },
-    { id: 'a3', ts: t - 6 * DAY, w: 'ballpoint', s: 0, g: 4 },
-    { id: 'b1', ts: t - 6 * DAY, w: 'diligence', s: 0, g: 2 },
+    { id: 'a1', ts: t - 3 * 3_600_000, w: 'ballpoint', s: 0, g: 4 },
+    { id: 'a2', ts: t - 2 * 3_600_000, w: 'absorb', s: 0, g: 1 },
+    { id: 'a3', ts: t - 40 * DAY, w: 'diligence', s: 0, g: 4 },
   ]);
   const { body } = await get(h.base, '/api/today');
-  assert.deepEqual(body.promotions.map((p) => p.word), ['ballpoint']);
-  assert.equal(body.counts.promotions, 1);
+  assert.deepEqual(
+    body.backfill.map((b) => `${b.word}#${b.sense}:${b.from}→${b.to}`),
+    ['absorb#0:true→false', 'ballpoint#0:false→true'],
+  );
+  assert.equal(body.counts.backfill, 2);
 
-  const before = h.readFile();
-  const out = await post(h.base, '/api/srs/promote', { items: [{ word: 'ballpoint', sense: 0 }] });
-  assert.equal(out.body.changed, 1);
-  assert.ok(out.body.backup, '写盘要留备份');
-  assert.equal(backupFiles(h.dir).length, 1);
-  assert.ok(/^  - \[x\] #B1 - a pen with a metal ball tip/m.test(h.readFile()), '勾上了');
-  assert.notEqual(h.readFile(), before);
+  const out = await post(h.base, '/api/srs/backfill', {});
+  assert.equal(out.body.changed, 2);
+  assert.ok(out.body.backup);
+  assert.equal(backupFiles(h.dir).length, 1, '两处改动也只写一次盘、出一份备份');
+  const text = h.readFile();
+  assert.ok(/^  - \[ \] #B1 - take in/m.test(text), '评「重来」的已勾义项被取消');
+  assert.ok(/^  - \[x\] #B1 - a pen with a metal ball tip/m.test(text), '评「轻松」的勾上');
+  assert.ok(/^  - \[ \] #C1 - careful persistent work/m.test(text), '四十天前评的那条不在这次的账上');
+
+  const after = await get(h.base, '/api/today');
+  assert.deepEqual(after.body.backfill, [], '对过账就干净了');
+  const again = await post(h.base, '/api/srs/backfill', {});
+  assert.equal(again.body.changed, 0);
+  assert.equal(again.body.backup, null, '没改动就不留备份');
 });
 
-test('promote 的清单为空或被别的会话抢先勾上，都不该把词表写坏', async () => {
+test('勾上的义项到期照样回来：回填不是出队许可证', async () => {
   const h = await start();
-  assert.equal((await post(h.base, '/api/srs/promote', { items: [] })).body.error.code, 'emptyPromotions');
-  const ghost = await post(h.base, '/api/srs/promote', { items: [{ word: 'nowhere', sense: 0 }] });
-  assert.deepEqual(ghost.body.failed, [{ word: 'nowhere', reason: 'wordNotFound' }]);
-  assert.equal(ghost.body.changed, 0);
-  assert.equal(ghost.body.backup, null, '什么都没改就不该留备份');
+  h.seedLog([{ id: 'd1', ts: h.at - 8 * DAY, w: 'absorb', s: 0, g: 4 }]);
+  const { body } = await get(h.base, '/api/today');
+  assert.ok(body.due.some((d) => d.word === 'absorb' && d.sense === 0 && d.checked), '已勾但到期了，今天还得再见一次');
+  assert.deepEqual(body.backfill, [], '八天前评的、现在已勾 → 没账要回填');
+});
+
+test('一条都没评过：回填是空操作，一个字节都不写', async () => {
+  const h = await start();
+  assert.deepEqual((await get(h.base, '/api/today')).body.backfill, []);
+  const before = h.readFile();
+  const out = await post(h.base, '/api/srs/backfill', {});
+  assert.equal(out.body.changed, 0);
+  assert.equal(out.body.backup, null);
+  assert.deepEqual(backupFiles(h.dir), []);
+  assert.equal(h.readFile(), before);
 });
 
 test('周末：不抽新词，只给产出段；档 3 的词跳过', async () => {

@@ -1971,7 +1971,7 @@ html.nav-compact .overview {
   letter-spacing: 0.04em;
 }
 
-/* 清单上方那一行小标题（可标记掌握、写作清单都用它） */
+/* 清单上方那一行小标题（回填词表、写作清单都用它） */
 .job-line {
   margin: 0;
   font-size: 13.5px;

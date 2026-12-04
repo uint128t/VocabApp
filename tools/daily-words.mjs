@@ -77,7 +77,7 @@ const words = (list, n = 5) => list.slice(0, n).map((x) => x.word).join('、') |
 const body =
   book.day === 'weekend'
     ? `今天练产出：${words(book.writing.items, WORDS_PER_WEEKEND)}${counts.writing < WORDS_PER_WEEKEND ? `（就这些了）` : ''}`
-    : `新词 ${counts.newWords} 个（${words(book.newWords)}）· 到期 ${counts.due} 个${counts.promotions ? ` · 可标记掌握 ${counts.promotions}` : ''}`;
+    : `新词 ${counts.newWords} 个（${words(book.newWords)}）· 到期 ${counts.due} 个${counts.backfill ? ` · 待回填 ${counts.backfill} 处` : ''}`;
 const title = `VocabApp · ${book.date}${book.day === 'weekend' ? ' 周末' : ''}`;
 
 if (flag('--json')) {

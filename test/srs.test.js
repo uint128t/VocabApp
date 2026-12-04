@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseLog, replay, dueCards, newPicks, promotions, PROMOTE_DAYS } from '../srs.js';
+import { parseLog, replay, dueCards, newPicks } from '../srs.js';
 
 const DAY = 86_400_000;
 const MIN = 60_000;
@@ -107,24 +107,4 @@ test('newPicks：同一天同池子必然同一批，池子小就全给', () => 
   assert.deepEqual(newPicks([...pool].reverse(), '2026-12-01'), a);
 });
 
-test('promotions：间隔到 30 天、最近至少一般、还没勾上', () => {
-  const t = 1_000_000;
-  const m = replay([
-    e('a', t, 'absorb', 0, 4), // 7
-    e('b', t + 7 * DAY, 'absorb', 0, 4), // 19.6
-    e('c', t + 26.6 * DAY, 'absorb', 0, 3), // 43.12 → 够 30 天，最近「一般」
-    e('d', t, 'anchor', 0, 4), // 7
-    e('e', t + 7 * DAY, 'anchor', 0, 4), // 19.6
-    e('f', t + 26.6 * DAY, 'anchor', 0, 2), // max(1, 43.3×1.2)=51.96 天，但最近是「困难」→ 不推
-    e('g', t, 'angle', 0, 4), // 7
-    e('h', t + 7 * DAY, 'angle', 0, 4), // 19.6 → 不到 30，不推
-  ]);
-  const checked = new Set(['absorb#0']);
-  const out = promotions(m, (w, s) => checked.has(`${w.toLowerCase()}#${s}`));
-  // absorb 勾上了不打扰；anchor 最近是困难；angle 间隔不够 → 都不进
-  assert.deepEqual(out, []);
-  const out2 = promotions(m, () => false);
-  assert.deepEqual(out2.map((s) => s.w), ['absorb']);
-  assert.equal(out2[0].intervalDays, 43.12);
-  assert.ok(PROMOTE_DAYS === 30);
-});
+

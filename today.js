@@ -1,5 +1,6 @@
 import { CEFR_LEVELS } from './cefr.js';
-import { dueCards, newPicks, parseLog, promotions, replay } from './srs.js';
+import { dueCards, newPicks, parseLog, replay } from './srs.js';
+import { sortKey } from './vocab.js';
 import { dayKind, parse as parseWriting, todayStr } from './writing.js';
 
 // 今日那本账（D70）：词表 + 复习日志 + 产出清单三份现算，一次模型都不调。
@@ -7,6 +8,8 @@ import { dayKind, parse as parseWriting, todayStr } from './writing.js';
 
 export const NEW_WORDS_PER_DAY = 7;
 export const WORDS_PER_WEEKEND = 6;
+// 回填词表的判据（D71）：今天最后一次评分到「一般」就算认识（勾上），更低就取消。
+export const CHECK_GRADE = 3;
 
 // 对外一律用「义项在这条词条里的第几条」做键（与 `word#sense`、planSetSensesChecked 同口径）；
 // 解析结果里那个 `index` 是文件行号，只属于写盘定位，不能端给界面或日志。
@@ -31,12 +34,40 @@ export function hardestChecked(entry) {
   return best < 0 ? null : senseViews(entry)[best];
 }
 
+// 回填词表（D71）：日志里**今天评过**的义项，按最后一次评分对账——≥一般 该勾上，更低该取消。
+// 只算今天，是为了不去动早年手工勾的那些；判据全在日志里，所以服务重启、换台设备都算得出同一份。
+export function pendingChecks({ entries, states, now = Date.now() }) {
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  const from = dayStart.getTime();
+  const byWord = new Map(entries.map((e) => [e.word.toLowerCase(), e]));
+  const out = [];
+  for (const st of states.values()) {
+    if (st.lastTs < from) continue;
+    const e = byWord.get(String(st.w).toLowerCase());
+    const sense = e && e.senses[st.s];
+    if (!sense) continue;
+    const checked = st.lastG >= CHECK_GRADE;
+    if (checked === Boolean(sense.checked)) continue;
+    out.push({
+      word: e.word,
+      sense: st.s,
+      level: sense.level,
+      definition: sense.definition,
+      from: Boolean(sense.checked),
+      to: checked,
+      lastG: st.lastG,
+    });
+  }
+  out.sort((a, b) => sortKey(a.word).localeCompare(sortKey(b.word)) || a.sense - b.sense);
+  return out;
+}
+
 export function computeToday({ entries, logText = '', writingText = '', now = Date.now(), newPerDay = NEW_WORDS_PER_DAY, perWeekend = WORDS_PER_WEEKEND } = {}) {
   const states = replay(parseLog(logText).entries);
   const rated = new Set(states.keys());
   const key = (w, s) => `${String(w).toLowerCase()}#${s}`;
   const byWord = (word) => entries.find((e) => e.word.toLowerCase() === String(word).toLowerCase()) || null;
-  const isChecked = (w, s) => Boolean(byWord(w)?.senses[s]?.checked);
   const day = dayKind(now);
   const date = todayStr(now);
   const writing = parseWriting(writingText);
@@ -59,7 +90,9 @@ export function computeToday({ entries, logText = '', writingText = '', now = Da
   for (const st of dueCards(states, now)) {
     const e = byWord(st.w);
     const view = e ? senseViews(e)[st.s] : null;
-    if (!view || view.checked) continue;
+    // 已勾的照样按日志到期回来（D71）：勾是「今天评出来的结论」，不是出队许可证——
+    // 回来再评一次，评砸了就自己取消，间隔正常往前走。
+    if (!view) continue;
     due.push({ ...view, word: e.word, chapter: e.chapter, dueAt: st.dueAt, intervalDays: st.intervalDays, lastG: st.lastG, missed: false });
   }
   // 漏网：进过复习的词里那些既没评上也没勾上的义项，并进到期段，界面上不另立第四段。
@@ -72,13 +105,7 @@ export function computeToday({ entries, logText = '', writingText = '', now = Da
     }
   }
 
-  const promote = [];
-  for (const st of promotions(states, isChecked)) {
-    const e = byWord(st.w);
-    const view = e ? senseViews(e)[st.s] : null;
-    if (!view || view.checked) continue;
-    promote.push({ ...view, word: e.word, chapter: e.chapter, intervalDays: st.intervalDays });
-  }
+  const backfill = pendingChecks({ entries, states, now });
 
   const items = [];
   if (day === 'weekend') {
@@ -92,11 +119,11 @@ export function computeToday({ entries, logText = '', writingText = '', now = Da
   return {
     day,
     date,
-    counts: { newWords: newWords.length, due: due.length, promotions: promote.length, writing: items.length },
+    counts: { newWords: newWords.length, due: due.length, backfill: backfill.length, writing: items.length },
     pool: uncheckedWords.length,
     newWords,
     due,
-    promotions: promote,
+    backfill,
     writing: {
       items,
       blocks: writing.blocks.map((b) => ({ word: b.word, level: b.level, date: b.date, note: b.note })),

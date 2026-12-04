@@ -1,11 +1,11 @@
 import { sortKey } from './vocab.js';
 
-// 复习改版（§7.4 ①）的纯核心：复习日志的解析与回放、间隔调度、每日新词、可标记掌握。
+// 复习改版（§7.4 ①）的纯核心：复习日志的解析与回放、间隔调度、每日新词。勾选回填的判据在 today.js。
 // 不碰文件、不碰网络——读写盘在 server 接线层（日志追加走 sync.appendLog 的队列），
 // 这一层只保证：同一份日志，任何设备任何时间回放，算出同一个调度。
 //
 // 日志一行一个 JSON：{ id, ts, w, s, g }
-//   id 唯一（写入时生成）· ts 毫秒时间戳 · w 词头 · s 义项序号（与 session 的 word#sense 同口径）· g 评分 1–4
+//   id 唯一（写入时生成）· ts 毫秒时间戳 · w 词头 · s 义项序号（义项在这条词条里的第几条）· g 评分 1–4
 // 评分四档：1 重来 · 2 困难 · 3 一般 · 4 轻松。日志只追加，同步按 id 取并集（mergeLog）。
 
 const DAY = 86_400_000;
@@ -13,7 +13,6 @@ const RELEARN_MS = 10 * 60_000; // 重来：10 分钟后再见，同一天内能
 const FIRST = { 2: 1, 3: 3, 4: 7 }; // 首评间隔（天）
 const MULT = { 2: 1.2, 3: 2.2, 4: 2.8 }; // 连评倍率
 const MIN_DAYS = 1; // 困难的倍率下限
-export const PROMOTE_DAYS = 30; // 间隔到 30 天且最近一次 ≥ 一般 → 可标记掌握
 const VALID_G = new Set([1, 2, 3, 4]);
 
 export function parseLog(text) {
@@ -105,15 +104,4 @@ export function newPicks(pool, dateStr, k = 5) {
     [idx[i], idx[j]] = [idx[j], idx[i]];
   }
   return idx.slice(0, k).map((i) => sorted[i]).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-}
-
-// 可标记掌握：间隔到 30 天以上、最近一次至少「一般」、而且还没勾上（勾上的不再打扰）。
-// isChecked 由调用方给（读当前词表的义项勾选状态）。
-export function promotions(states, isChecked) {
-  const out = [];
-  for (const st of states.values()) {
-    if (st.intervalDays >= PROMOTE_DAYS && st.lastG >= 3 && !isChecked(st.w, st.s)) out.push(st);
-  }
-  out.sort((a, b) => sortKey(a.w).localeCompare(sortKey(b.w)) || a.s - b.s);
-  return out;
 }

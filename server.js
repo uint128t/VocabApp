@@ -887,34 +887,29 @@ export function createApp({ store, config, ai, settingsStore, cefr, internalVoca
       return { status: 200, body: { ok: true, day: book.day, card: book.due[0] || null, counts: book.counts } };
     },
 
-    // 可标记掌握：一次写盘一份备份（D15 的老规矩，逐条写会攒出几十份备份且没法回看）。
-    '/api/srs/promote': async (req) => {
-      const body = await readJson(req);
-      const items = Array.isArray(body.items) ? body.items : [];
-      if (!items.length) throw httpError(400, 'emptyPromotions', '要标记的清单是空的');
+    // 回填词表（D71）：不收参数——判据全在日志里，按下去就是「把今天评过的义项与勾选对一遍账」。
+    // ≥一般 勾上、更低取消；一次写盘一份备份（逐条写会攒出几十份备份且没法回看）。
+    '/api/srs/backfill': async () => {
       const grouped = new Map();
-      for (const it of items) {
-        const word = readWord({ word: it?.word });
-        const sense = it?.sense;
-        if (!Number.isInteger(sense) || sense < 0) throw httpError(400, 'badSense', 'sense 必须是非负整数');
-        const key = word.toLowerCase();
-        if (!grouped.has(key)) grouped.set(key, { word, senses: [] });
-        grouped.get(key).senses.push(sense);
+      for (const it of todayBook().backfill) {
+        const key = it.word.toLowerCase();
+        if (!grouped.has(key)) grouped.set(key, { word: it.word, states: [] });
+        grouped.get(key).states.push({ index: it.sense, checked: it.to });
       }
       return store.enqueue(() => {
         const text = store.readFile();
         const edits = [];
         const failed = [];
         let changed = 0;
-        for (const { word, senses } of grouped.values()) {
-          const plan = planSetSensesChecked(text, word, senses.map((index) => ({ index, checked: true })));
+        for (const { word, states } of grouped.values()) {
+          const plan = planSetSensesChecked(text, word, states);
           if (plan.error) {
             failed.push({ word, reason: plan.error.code });
             continue;
           }
           if (plan.noop) continue;
           edits.push(...plan.edits);
-          changed += senses.length;
+          changed += plan.edits.length;
         }
         if (!edits.length) return { status: 200, body: { changed, failed, backup: null, today: todayBook() } };
         const { backup } = store.writeWithBackup(applyEdits(text, edits));
